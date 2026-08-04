@@ -51355,4 +51355,4 @@ function writeBatch(firestore) {
 */
 registerFirestore("node");
 //#endregion
-export { orderBy as a, updateDoc as c, collection as d, doc as f, limit as i, where as l, getDoc as n, query as o, getFirestore as p, getDocs as r, setDoc as s, addDoc as t, writeBatch as u };
+export { require_protobufjs as C, require_lodash_camelcase as E, init_descriptor as S, require_umd as T, source_context_exports as _, orderBy as a, require_descriptor as b, updateDoc as c, collection as d, doc as f, init_source_context as g, type_exports as h, limit as i, where as l, init_type as m, getDoc as n, query as o, getFirestore as p, getDocs as r, setDoc as s, addDoc as t, writeBatch as u, api_exports as v, require_index_minimal as w, descriptor_exports as x, init_api as y };

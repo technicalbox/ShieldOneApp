@@ -1,7 +1,7 @@
 import "../_libs/firebase.mjs";
 import { a as orderBy, d as collection, f as doc, i as limit, l as where, n as getDoc, o as query, r as getDocs, s as setDoc, t as addDoc } from "../_libs/@firebase/firestore+[...].mjs";
 import { i as useQueryClient, n as useQuery, t as useMutation } from "../_libs/tanstack__react-query.mjs";
-import { u as db } from "./router-CM8MS-o3.mjs";
+import { d as db } from "./router-C7R-KYVm.mjs";
 //#region node_modules/.nitro/vite/services/ssr/assets/queries-D8k7PiWD.js
 var intelligenceKeys = {
 	all: ["intelligence"],
