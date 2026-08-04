@@ -1,0 +1,371 @@
+import { useCallback, useRef, useState } from "react";
+import jsQR from "jsqr";
+import { FileImage, Link2, QrCode, ScanLine, Upload, X } from "lucide-react";
+import { Action } from "@/components/primitives/action";
+import { cn } from "@/lib/utils";
+import type { ScanInputType, ScanRequest } from "@/lib/scan/types";
+
+const MODES: Array<{
+  id: ScanInputType;
+  label: string;
+  icon: typeof ScanLine;
+  hint: string;
+}> = [
+  { id: "text", label: "Text", icon: ScanLine, hint: "Paste a message, email, or SMS" },
+  { id: "url", label: "Link", icon: Link2, hint: "Check a link before you open it" },
+  { id: "image", label: "Image", icon: FileImage, hint: "Upload a screenshot to read" },
+  { id: "qr", label: "QR code", icon: QrCode, hint: "Upload a QR image to decode it" },
+];
+
+const SAMPLE =
+  "Hi Dad, I lost my phone so this is my new number. I'm in trouble and need ₹20,000 urgently — please send it by UPI now and don't tell mum.";
+
+const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+
+type ScannerPanelProps = {
+  running: boolean;
+  /** Which input tab opens first, driven by the ?mode= search param. */
+  initialMode?: ScanInputType;
+  onScan: (request: ScanRequest) => void;
+  onReset: () => void;
+};
+
+async function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("That image could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function decodeQr(dataUrl: string): Promise<string | null> {
+  const image = new Image();
+  image.src = dataUrl;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  const width = Math.min(image.naturalWidth, 1400);
+  const scale = width / image.naturalWidth;
+  canvas.width = width;
+  canvas.height = Math.round(image.naturalHeight * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const result = jsQR(pixels.data, pixels.width, pixels.height);
+  return result?.data ?? null;
+}
+
+/** The four ways into a scan, in one composed surface. */
+export function ScannerPanel({
+  running,
+  initialMode = "text",
+  onScan,
+  onReset,
+}: ScannerPanelProps) {
+  const [mode, setMode] = useState<ScanInputType>(initialMode);
+  const [text, setText] = useState("");
+  const [url, setUrl] = useState("");
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [imageName, setImageName] = useState<string | null>(null);
+  const [decoded, setDecoded] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const clearImage = () => {
+    setImageDataUrl(null);
+    setImageName(null);
+    setDecoded(null);
+  };
+
+  const switchMode = (next: ScanInputType) => {
+    setMode(next);
+    setError(null);
+    clearImage();
+    onReset();
+  };
+
+  const handleFile = useCallback(
+    async (file: File | undefined) => {
+      if (!file) return;
+      setError(null);
+      if (!file.type.startsWith("image/")) {
+        setError("That file is not an image.");
+        return;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        setError("Images must be smaller than 6 MB.");
+        return;
+      }
+      const dataUrl = await fileToDataUrl(file);
+      setImageDataUrl(dataUrl);
+      setImageName(file.name);
+
+      if (mode === "qr") {
+        try {
+          const value = await decodeQr(dataUrl);
+          if (!value) {
+            setDecoded(null);
+            setError("No QR code was found in that image.");
+            return;
+          }
+          setDecoded(value);
+        } catch {
+          setError("That QR image could not be decoded.");
+        }
+      }
+    },
+    [mode],
+  );
+
+  const submit = () => {
+    setError(null);
+    if (mode === "text") {
+      if (text.trim().length < 8) {
+        setError("Paste a little more of the message so there is something to analyse.");
+        return;
+      }
+      onScan({ inputType: "text", text: text.trim() });
+      return;
+    }
+    if (mode === "url") {
+      const value = url.trim();
+      if (!/^https?:\/\/\S+\.\S+/i.test(value)) {
+        setError("Enter a full link, starting with http:// or https://");
+        return;
+      }
+      onScan({ inputType: "url", url: value, text: value });
+      return;
+    }
+    if (mode === "image") {
+      if (!imageDataUrl) {
+        setError("Upload a screenshot first.");
+        return;
+      }
+      onScan({
+        inputType: "image",
+        imageDataUrl,
+        ...(imageName ? { imageName } : {}),
+        ...(text.trim() ? { text: text.trim() } : {}),
+      });
+      return;
+    }
+    if (!decoded) {
+      setError("Upload a QR image so it can be decoded first.");
+      return;
+    }
+    const isUrl = /^https?:\/\//i.test(decoded);
+    onScan({
+      inputType: "qr",
+      text: decoded,
+      ...(isUrl ? { url: decoded } : {}),
+    });
+  };
+
+  const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
+
+  return (
+    <section aria-label="Run a scan" className="glass rounded-2xl p-6 md:p-8">
+      <div
+        role="tablist"
+        aria-label="Scan input type"
+        className="flex flex-wrap gap-2 rounded-pill border border-hairline bg-surface/40 p-1.5"
+      >
+        {MODES.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            aria-selected={mode === id}
+            disabled={running}
+            onClick={() => switchMode(id)}
+            className={cn(
+              "inline-flex flex-1 items-center justify-center gap-2 rounded-pill px-4 py-2 text-sm font-medium transition-all duration-300 ease-out-expo disabled:opacity-50",
+              mode === id
+                ? "bg-surface-raised text-foreground shadow-[var(--shadow-ambient)]"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4" aria-hidden />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <p className="mt-4 text-xs text-muted-foreground">{activeMode.hint}</p>
+
+      <div className="mt-4">
+        {mode === "text" ? (
+          <div>
+            <label htmlFor="scan-text" className="sr-only">
+              Message to scan
+            </label>
+            <textarea
+              id="scan-text"
+              value={text}
+              disabled={running}
+              onChange={(e) => setText(e.target.value)}
+              rows={7}
+              placeholder="Paste the message exactly as you received it…"
+              className="w-full resize-y rounded-xl border border-hairline bg-surface/40 p-4 text-[0.9375rem] leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:border-signal/40 focus:outline-none"
+            />
+            <div className="mt-2 flex items-center justify-between gap-4">
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => setText(SAMPLE)}
+                className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-signal hover:text-signal-dim disabled:opacity-50"
+              >
+                Try a sample message
+              </button>
+              <span className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-muted-foreground/70">
+                {text.length} chars
+              </span>
+            </div>
+          </div>
+        ) : null}
+
+        {mode === "url" ? (
+          <div>
+            <label htmlFor="scan-url" className="sr-only">
+              Link to check
+            </label>
+            <input
+              id="scan-url"
+              type="url"
+              inputMode="url"
+              value={url}
+              disabled={running}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://example.com/verify-account"
+              className="w-full rounded-xl border border-hairline bg-surface/40 px-4 py-3.5 text-[0.9375rem] text-foreground placeholder:text-muted-foreground/60 focus:border-signal/40 focus:outline-none"
+            />
+            <p className="mt-2 text-xs text-muted-foreground">
+              ShieldOne inspects the address itself. It never opens the link for you.
+            </p>
+          </div>
+        ) : null}
+
+        {mode === "image" || mode === "qr" ? (
+          <div>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                void handleFile(e.dataTransfer.files[0]);
+              }}
+              className={cn(
+                "flex flex-col items-center gap-3 rounded-xl border border-dashed border-hairline bg-surface/30 px-6 py-10 text-center transition-colors duration-300",
+                dragging && "border-signal/50 bg-surface/60",
+              )}
+            >
+              {imageDataUrl ? (
+                <>
+                  <img
+                    src={imageDataUrl}
+                    alt={imageName ?? "Uploaded image preview"}
+                    className="max-h-44 rounded-lg border border-hairline object-contain"
+                  />
+                  <div className="flex items-center gap-3">
+                    <span className="max-w-[24ch] truncate text-xs text-muted-foreground">
+                      {imageName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearImage}
+                      disabled={running}
+                      className="inline-flex items-center gap-1 font-mono text-[0.625rem] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    >
+                      <X className="size-3" aria-hidden /> Remove
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="flex size-11 items-center justify-center rounded-full bg-surface-raised text-signal">
+                    <Upload className="size-5" aria-hidden />
+                  </span>
+                  <p className="text-sm text-foreground">
+                    Drop {mode === "qr" ? "a QR code image" : "a screenshot"} here
+                  </p>
+                  <p className="text-xs text-muted-foreground">PNG or JPG, up to 6 MB</p>
+                </>
+              )}
+
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => void handleFile(e.target.files?.[0])}
+              />
+              <Action
+                variant="glass"
+                size="sm"
+                type="button"
+                disabled={running}
+                onClick={() => fileRef.current?.click()}
+              >
+                Choose a file
+              </Action>
+            </div>
+
+            {mode === "qr" && decoded ? (
+              <div className="mt-3 rounded-xl border border-hairline bg-surface/40 p-4">
+                <p className="label-mono">Decoded on your device</p>
+                <p className="mt-1.5 break-all font-mono text-xs text-foreground/90">
+                  {decoded}
+                </p>
+              </div>
+            ) : null}
+
+            {mode === "image" ? (
+              <div className="mt-3">
+                <label htmlFor="scan-image-note" className="label-mono">
+                  Context (optional)
+                </label>
+                <input
+                  id="scan-image-note"
+                  value={text}
+                  disabled={running}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder="Who sent it, and how?"
+                  className="mt-2 w-full rounded-xl border border-hairline bg-surface/40 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-signal/40 focus:outline-none"
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {error ? (
+        <p role="alert" className="mt-4 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+
+      <Action
+        variant="signal"
+        size="lg"
+        dot
+        type="button"
+        disabled={running}
+        onClick={submit}
+        className="mt-6 w-full justify-center"
+      >
+        {running ? "Analysing…" : "Run scan"}
+      </Action>
+
+      <p className="mt-3 text-center text-xs leading-relaxed text-muted-foreground/80">
+        ShieldOne explains its reasoning and states what it could not verify. It never
+        claims certainty it does not have.
+      </p>
+    </section>
+  );
+}
