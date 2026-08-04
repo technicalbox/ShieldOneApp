@@ -4712,4 +4712,4 @@ function _isEmptyString(input) {
 	return typeof input === "undefined" || input?.length === 0;
 }
 //#endregion
-export { createUserWithEmailAndPassword as a, sendPasswordResetEmail as c, signInWithPopup as d, signOut as f, connectAuthEmulator as i, setPersistence as l, verifyPasswordResetCode as m, browserLocalPersistence as n, getAuth as o, updatePassword as p, confirmPasswordReset as r, onAuthStateChanged as s, GoogleAuthProvider as t, signInWithEmailAndPassword as u };
+export { getAuth as a, setPersistence as c, signOut as d, updatePassword as f, createUserWithEmailAndPassword as i, signInWithEmailAndPassword as l, browserLocalPersistence as n, onAuthStateChanged as o, verifyPasswordResetCode as p, confirmPasswordReset as r, sendPasswordResetEmail as s, GoogleAuthProvider as t, signInWithPopup as u };

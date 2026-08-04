@@ -1,16 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+const FUNCTIONS_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  "https://us-central1-studio-1341822056-fae2a.cloudfunctions.net";
+
 export const Route = createFileRoute("/api/scan/stream")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const url = import.meta.env.VITE_API_BASE_URL;
-        if (!url) {
-          return new Response("Missing VITE_API_BASE_URL", { status: 500 });
-        }
+        const endpoint = `${FUNCTIONS_BASE}/scanStream`;
 
-        const endpoint = `${url}/scanStream`;
-        
         try {
           const proxyRes = await fetch(endpoint, {
             method: "POST",

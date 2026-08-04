@@ -287,4 +287,4 @@ function connectFunctionsEmulator(functionsInstance, host, port) {
 */
 registerFunctions();
 //#endregion
-export { getFunctions as n, connectFunctionsEmulator as t };
+export { getFunctions as t };
