@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 const FUNCTIONS_BASE =
-  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env["VITE_API_BASE_URL"] ||
   "https://us-central1-studio-1341822056-fae2a.cloudfunctions.net";
 
 export const Route = createFileRoute("/api/scan/stream")({
