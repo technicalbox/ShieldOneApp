@@ -38,7 +38,8 @@ export const Route = createFileRoute("/api/scan/stream")({
           return new Response("Unauthorized", { status: 401 });
         }
         
-        const idToken = authHeader.split("Bearer ")[1];
+        const idToken = authHeader.split("Bearer ")[1] as string;
+        if (!idToken) return new Response("Unauthorized", { status: 401 });
         let decodedToken;
         try {
           decodedToken = await auth.verifyIdToken(idToken);
@@ -159,8 +160,8 @@ export const Route = createFileRoute("/api/scan/stream")({
                     if (existingDoc.exists) {
                       const existing = existingDoc.data()!;
                       transaction.update(entityRef, {
-                        scan_count: (existing.scan_count || 0) + 1,
-                        risk_score: Math.min(100, (existing.risk_score || 0) + riskIncrement),
+                        scan_count: (existing["scan_count"] || 0) + 1,
+                        risk_score: Math.min(100, (existing["risk_score"] || 0) + riskIncrement),
                         last_seen: new Date().toISOString()
                       });
                     } else {

@@ -37,7 +37,7 @@ export const Route = createFileRoute("/api/health")({
         }
 
         // 3. Gemini Key Check
-        if (process.env.GEMINI_API_KEY) {
+        if (process.env["GEMINI_API_KEY"]) {
           status.services.gemini = "configured";
         } else {
           status.services.gemini = "missing_key";
