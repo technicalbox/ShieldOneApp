@@ -12,21 +12,22 @@ function normalizeEntity(type: string, value: string): string {
   return value.toLowerCase();
 }
 
+import { auth, db } from "../../src/server/admin";
+import { extractEntities } from "../../src/server/intelligence/search";
+import {
+  runInputStage,
+  runLanguageStage,
+  runIndicatorStage,
+  runCommunityStage,
+  runEnrichmentStage,
+} from "../../src/server/scan/stages";
+import {
+  runOcrStage,
+  runReasoningStage,
+  runRecommendationStage,
+} from "../../src/server/scan/reasoning";
+
 export async function POST(request: Request) {
-  const { auth, db } = await import("../../src/server/admin");
-  const { extractEntities } = await import("../../src/server/intelligence/search");
-  const {
-    runInputStage,
-    runLanguageStage,
-    runIndicatorStage,
-    runCommunityStage,
-    runEnrichmentStage,
-  } = await import("../../src/server/scan/stages");
-  const {
-    runOcrStage,
-    runReasoningStage,
-    runRecommendationStage,
-  } = await import("../../src/server/scan/reasoning");
   
   const authHeader = request.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {

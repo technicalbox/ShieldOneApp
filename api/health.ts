@@ -1,5 +1,7 @@
+import { db } from "../src/server/admin";
+import { registry } from "../src/server/providers/registry/ProviderRegistry";
+
 export async function GET(request: Request) {
-  const { db } = await import("../src/server/admin");
   const status: any = {
     status: "ok",
     version: "1.0.0",
@@ -23,7 +25,6 @@ export async function GET(request: Request) {
 
   // 2. Providers availability
   try {
-    const { registry } = await import("../src/server/providers/registry/ProviderRegistry");
     const providerCount = registry.getProvidersFor("domain").length + registry.getProvidersFor("ip").length;
     status.services.providers = providerCount > 0 ? "up" : "down";
   } catch (e) {
