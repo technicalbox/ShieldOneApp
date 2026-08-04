@@ -1,18 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { auth, db } from "../../../server/admin";
-import { extractEntities } from "../../../server/intelligence/search";
-import {
-  runInputStage,
-  runLanguageStage,
-  runIndicatorStage,
-  runCommunityStage,
-  runEnrichmentStage,
-} from "../../../server/scan/stages";
-import {
-  runOcrStage,
-  runReasoningStage,
-  runRecommendationStage,
-} from "../../../server/scan/reasoning";
+
 import type {
   ScanRequest,
   ScanStreamEvent,
@@ -31,6 +18,21 @@ export const Route = createFileRoute("/api/scan/stream")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const { auth, db } = await import("../../../server/admin");
+        const { extractEntities } = await import("../../../server/intelligence/search");
+        const {
+          runInputStage,
+          runLanguageStage,
+          runIndicatorStage,
+          runCommunityStage,
+          runEnrichmentStage,
+        } = await import("../../../server/scan/stages");
+        const {
+          runOcrStage,
+          runReasoningStage,
+          runRecommendationStage,
+        } = await import("../../../server/scan/reasoning");
+        
         const authHeader = request.headers.get("Authorization");
         if (!authHeader?.startsWith("Bearer ")) {
           return new Response("Unauthorized", { status: 401 });

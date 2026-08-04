@@ -4,7 +4,7 @@ import "../_libs/firebase.mjs";
 import { n as require_react } from "../_libs/@radix-ui/react-compose-refs+[...].mjs";
 import { g as useNavigate, h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
-import { c as Route$17, u as auth } from "./router-C7R-KYVm.mjs";
+import { l as auth, s as Route$17 } from "./router-vyjqnnaj.mjs";
 import { c as ShieldCheck } from "../_libs/lucide-react.mjs";
 import { t as Reveal } from "./reveal-BsKBjyoS.mjs";
 import { t as Eyebrow } from "./surfaces-avIefNqQ.mjs";
@@ -12,7 +12,7 @@ import { t as ShieldGlow } from "./shield-glow-1hESHHnT.mjs";
 import { t as Action } from "./action-DtxqfWCY.mjs";
 import { t as friendlyAuthError } from "./errors-DBHb1L2-.mjs";
 import { i as AuthLabel, n as AuthFieldError, r as AuthInput, t as AuthErrorCard } from "./auth-fields-BofBeYIQ.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/auth-DMG3RU-x.js
+//#region node_modules/.nitro/vite/services/ssr/assets/auth-DvHDFg6a.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 function AuthPage() {

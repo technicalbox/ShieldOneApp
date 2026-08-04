@@ -1,15 +1,15 @@
-import "../_libs/firebase.mjs";
 import { d as collection, f as doc, n as getDoc, r as getDocs } from "../_libs/@firebase/firestore+[...].mjs";
+import "../_libs/firebase.mjs";
 import { h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
 import { n as useQuery } from "../_libs/tanstack__react-query.mjs";
-import { d as db, i as Route$2, u as auth } from "./router-C7R-KYVm.mjs";
+import { l as auth, r as Route$2, u as db } from "./router-vyjqnnaj.mjs";
 import { R as ArrowLeft } from "../_libs/lucide-react.mjs";
 import { t as Reveal } from "./reveal-BsKBjyoS.mjs";
 import { t as Eyebrow } from "./surfaces-avIefNqQ.mjs";
 import { t as Action } from "./action-DtxqfWCY.mjs";
 import { t as ScanResult } from "./scan-result-pzbomQqb.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/scan_._scanId-DXrwuPyJ.js
+//#region node_modules/.nitro/vite/services/ssr/assets/scan_._scanId-DFGkKH3u.js
 var import_jsx_runtime = require_jsx_runtime();
 async function fetchScan(scanId) {
 	const userId = auth.currentUser?.uid;

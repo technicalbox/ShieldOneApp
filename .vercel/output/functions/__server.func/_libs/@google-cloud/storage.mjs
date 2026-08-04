@@ -3,11 +3,11 @@ import { a as require_ecdsa_sig_formatter, c as require_json_bigint, i as requir
 import { t as require_src$9 } from "../google-cloud__projectify.mjs";
 import { t as require_src$10 } from "../google-cloud__promisify.mjs";
 import { t as require_src$11 } from "../arrify+google-cloud__paginator.mjs";
-import Stream from "stream";
-import http from "http";
-import Url from "url";
-import zlib from "zlib";
 import https from "https";
+import Stream from "stream";
+import Url from "url";
+import http from "http";
+import zlib from "zlib";
 //#region node_modules/ms/index.js
 var require_ms = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	/**

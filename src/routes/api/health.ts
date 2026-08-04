@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { db } from "../../server/admin";
+
 
 export const Route = createFileRoute("/api/health")({
   server: {
     handlers: {
       GET: async () => {
+        const { db } = await import("../../server/admin");
         const status: any = {
           status: "ok",
           version: "1.0.0",

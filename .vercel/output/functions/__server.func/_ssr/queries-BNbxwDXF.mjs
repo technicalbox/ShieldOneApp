@@ -1,8 +1,8 @@
-import "../_libs/firebase.mjs";
 import { a as orderBy, d as collection, f as doc, i as limit, o as query, r as getDocs, u as writeBatch } from "../_libs/@firebase/firestore+[...].mjs";
+import "../_libs/firebase.mjs";
 import { i as useQueryClient, n as useQuery, t as useMutation } from "../_libs/tanstack__react-query.mjs";
-import { d as db, l as useAuth } from "./router-C7R-KYVm.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/queries-D76oKguT.js
+import { c as useAuth, u as db } from "./router-vyjqnnaj.mjs";
+//#region node_modules/.nitro/vite/services/ssr/assets/queries-BNbxwDXF.js
 /** All of the signed-in user's scans, newest first. */
 function useScans(scanLimit) {
 	const { user } = useAuth();

@@ -1,12 +1,12 @@
+import { t as cn } from "./utils-C_uf36nf.mjs";
 import { h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
-import { t as cn } from "./utils-C_uf36nf.mjs";
-import { n as useMarkNotificationRead, r as useNotifications, t as relativeTime } from "./queries-D76oKguT.mjs";
+import { n as useMarkNotificationRead, r as useNotifications, t as relativeTime } from "./queries-BNbxwDXF.mjs";
 import { I as Bell, N as Check, P as CheckCheck } from "../_libs/lucide-react.mjs";
 import { t as Reveal } from "./reveal-BsKBjyoS.mjs";
 import { t as Eyebrow } from "./surfaces-avIefNqQ.mjs";
 import { t as Action } from "./action-DtxqfWCY.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/notifications-CvM0jnQG.js
+//#region node_modules/.nitro/vite/services/ssr/assets/notifications-DE356SBj.js
 var import_jsx_runtime = require_jsx_runtime();
 function NotificationsPage() {
 	const { data: notifications, isPending } = useNotifications();

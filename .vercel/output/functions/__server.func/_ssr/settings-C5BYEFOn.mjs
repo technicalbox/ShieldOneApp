@@ -5,13 +5,13 @@ import { n as require_react } from "../_libs/@radix-ui/react-compose-refs+[...].
 import { g as useNavigate, h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
 import { i as useQueryClient } from "../_libs/tanstack__react-query.mjs";
-import { l as useAuth } from "./router-C7R-KYVm.mjs";
+import { c as useAuth } from "./router-vyjqnnaj.mjs";
 import { N as Check, g as LogOut, i as TriangleAlert } from "../_libs/lucide-react.mjs";
 import { t as Reveal } from "./reveal-BsKBjyoS.mjs";
 import { t as Eyebrow } from "./surfaces-avIefNqQ.mjs";
 import { t as Action } from "./action-DtxqfWCY.mjs";
 import { t as friendlyAuthError } from "./errors-DBHb1L2-.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/settings-DlV4oeOb.js
+//#region node_modules/.nitro/vite/services/ssr/assets/settings-C5BYEFOn.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 function SettingsPage() {

@@ -1,5 +1,5 @@
 import { a as __toCommonJS, i as __require, n as __esmMin, o as __toESM, r as __exportAll, t as __commonJSMin } from "../../_runtime.mjs";
-import { C as require_protobufjs, E as require_lodash_camelcase, S as init_descriptor, T as require_umd, _ as source_context_exports, b as require_descriptor$1, g as init_source_context, h as type_exports, m as init_type, v as api_exports, w as require_index_minimal, x as descriptor_exports, y as init_api } from "../@firebase/firestore+[...].mjs";
+import { C as require_lodash_camelcase, E as require_umd, S as init_descriptor, T as require_index_minimal, _ as source_context_exports, b as require_descriptor$1, g as init_source_context, h as type_exports, m as init_type, v as api_exports, w as require_protobufjs, x as descriptor_exports, y as init_api } from "../@firebase/firestore+[...].mjs";
 //#region node_modules/extend/index.js
 var require_extend = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	var hasOwn = Object.prototype.hasOwnProperty;

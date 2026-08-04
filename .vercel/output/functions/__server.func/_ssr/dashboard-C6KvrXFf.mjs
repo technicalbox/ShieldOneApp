@@ -1,15 +1,15 @@
+import { t as cn } from "./utils-C_uf36nf.mjs";
 import { h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
-import { l as useAuth } from "./router-C7R-KYVm.mjs";
-import { t as cn } from "./utils-C_uf36nf.mjs";
-import { a as useScans, i as useSafetySummary, n as useMarkNotificationRead, o as verdictLabel, r as useNotifications, t as relativeTime } from "./queries-D76oKguT.mjs";
+import { c as useAuth } from "./router-vyjqnnaj.mjs";
+import { a as useScans, i as useSafetySummary, n as useMarkNotificationRead, o as verdictLabel, r as useNotifications, t as relativeTime } from "./queries-BNbxwDXF.mjs";
 import { C as FileImage, I as Bell, L as ArrowRight, N as Check, c as ShieldCheck, f as ScanLine, p as QrCode, x as History, y as Link2, z as Activity } from "../_libs/lucide-react.mjs";
 import { t as Reveal } from "./reveal-BsKBjyoS.mjs";
 import { r as SignalTag, t as Eyebrow } from "./surfaces-avIefNqQ.mjs";
 import { t as ShieldGlow } from "./shield-glow-1hESHHnT.mjs";
 import { t as Action } from "./action-DtxqfWCY.mjs";
 import { i as verdictTone } from "./types-DY3RdHPq.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/dashboard-kHXp9ofx.js
+//#region node_modules/.nitro/vite/services/ssr/assets/dashboard-C6KvrXFf.js
 var import_jsx_runtime = require_jsx_runtime();
 /** Personalized greeting plus an honest one-line state. */
 function WelcomeSection({ displayName, loading }) {

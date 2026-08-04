@@ -1,18 +1,18 @@
 import { o as __toESM } from "../_runtime.mjs";
-import "../_libs/firebase.mjs";
 import { f as doc, s as setDoc } from "../_libs/@firebase/firestore+[...].mjs";
+import "../_libs/firebase.mjs";
 import { i as uploadBytes, r as ref } from "../_libs/firebase__storage.mjs";
 import { n as require_react } from "../_libs/@radix-ui/react-compose-refs+[...].mjs";
 import { h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
 import { n as toast } from "../_libs/sonner.mjs";
-import { d as db, f as storage, l as useAuth } from "./router-C7R-KYVm.mjs";
+import { c as useAuth, d as storage, u as db } from "./router-vyjqnnaj.mjs";
 import { n as useAvatarUrl, t as UserAvatar } from "./user-avatar-BJRZhE-7.mjs";
 import { F as Camera, N as Check } from "../_libs/lucide-react.mjs";
 import { t as Reveal } from "./reveal-BsKBjyoS.mjs";
 import { t as Eyebrow } from "./surfaces-avIefNqQ.mjs";
 import { t as Action } from "./action-DtxqfWCY.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/profile-O_SuZQ3B.js
+//#region node_modules/.nitro/vite/services/ssr/assets/profile-O9FsVlYR.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var MAX_AVATAR_BYTES = 3145728;
