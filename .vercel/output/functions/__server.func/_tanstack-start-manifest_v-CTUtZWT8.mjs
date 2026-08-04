@@ -1,4 +1,4 @@
-//#region node_modules/.nitro/vite/services/ssr/assets/_tanstack-start-manifest_v-hXSyEoYU.js
+//#region node_modules/.nitro/vite/services/ssr/assets/_tanstack-start-manifest_v-CTUtZWT8.js
 var tsrStartManifest = () => ({ routes: {
 	__root__: {
 		filePath: "C:/Users/aktec/Downloads/seamless-skill-flow-main/seamless-skill-flow-main/src/routes/__root.tsx",
@@ -7,9 +7,7 @@ var tsrStartManifest = () => ({ routes: {
 			"/_authenticated",
 			"/auth",
 			"/demo",
-			"/reset-password",
-			"/api/health",
-			"/api/scan/stream"
+			"/reset-password"
 		],
 		preloads: [
 			"/assets/index-ws6IVbDE.js",

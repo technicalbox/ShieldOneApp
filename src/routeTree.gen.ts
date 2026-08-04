@@ -22,12 +22,10 @@ import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authen
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedScanRouteImport } from './routes/_authenticated/scan'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
-import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as AuthenticatedIntelligenceReportIdRouteImport } from './routes/_authenticated/intelligence.$reportId'
 import { Route as AuthenticatedIntelligenceReportRouteImport } from './routes/_authenticated/intelligence.report'
 import { Route as AuthenticatedIntelligenceSearchRouteImport } from './routes/_authenticated/intelligence.search'
 import { Route as AuthenticatedScanScanIdRouteImport } from './routes/_authenticated/scan_.$scanId'
-import { Route as ApiScanStreamRouteImport } from './routes/api/scan/stream'
 import { Route as AuthenticatedIntelligenceEntityEntityIdRouteImport } from './routes/_authenticated/intelligence.entity.$entityId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -96,11 +94,6 @@ const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
-const ApiHealthRoute = ApiHealthRouteImport.update({
-  id: '/api/health',
-  path: '/api/health',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthenticatedIntelligenceReportIdRoute =
   AuthenticatedIntelligenceReportIdRouteImport.update({
     id: '/$reportId',
@@ -124,11 +117,6 @@ const AuthenticatedScanScanIdRoute = AuthenticatedScanScanIdRouteImport.update({
   path: '/scan/$scanId',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
-const ApiScanStreamRoute = ApiScanStreamRouteImport.update({
-  id: '/api/scan/stream',
-  path: '/api/scan/stream',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthenticatedIntelligenceEntityEntityIdRoute =
   AuthenticatedIntelligenceEntityEntityIdRouteImport.update({
     id: '/entity/$entityId',
@@ -149,12 +137,10 @@ export interface FileRoutesByFullPath {
   '/profile': typeof AuthenticatedProfileRoute
   '/scan': typeof AuthenticatedScanRoute
   '/settings': typeof AuthenticatedSettingsRoute
-  '/api/health': typeof ApiHealthRoute
   '/intelligence/$reportId': typeof AuthenticatedIntelligenceReportIdRoute
   '/intelligence/report': typeof AuthenticatedIntelligenceReportRoute
   '/intelligence/search': typeof AuthenticatedIntelligenceSearchRoute
   '/scan/$scanId': typeof AuthenticatedScanScanIdRoute
-  '/api/scan/stream': typeof ApiScanStreamRoute
   '/intelligence/entity/$entityId': typeof AuthenticatedIntelligenceEntityEntityIdRoute
 }
 export interface FileRoutesByTo {
@@ -170,12 +156,10 @@ export interface FileRoutesByTo {
   '/profile': typeof AuthenticatedProfileRoute
   '/scan': typeof AuthenticatedScanRoute
   '/settings': typeof AuthenticatedSettingsRoute
-  '/api/health': typeof ApiHealthRoute
   '/intelligence/$reportId': typeof AuthenticatedIntelligenceReportIdRoute
   '/intelligence/report': typeof AuthenticatedIntelligenceReportRoute
   '/intelligence/search': typeof AuthenticatedIntelligenceSearchRoute
   '/scan/$scanId': typeof AuthenticatedScanScanIdRoute
-  '/api/scan/stream': typeof ApiScanStreamRoute
   '/intelligence/entity/$entityId': typeof AuthenticatedIntelligenceEntityEntityIdRoute
 }
 export interface FileRoutesById {
@@ -193,12 +177,10 @@ export interface FileRoutesById {
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/scan': typeof AuthenticatedScanRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
-  '/api/health': typeof ApiHealthRoute
   '/_authenticated/intelligence/$reportId': typeof AuthenticatedIntelligenceReportIdRoute
   '/_authenticated/intelligence/report': typeof AuthenticatedIntelligenceReportRoute
   '/_authenticated/intelligence/search': typeof AuthenticatedIntelligenceSearchRoute
   '/_authenticated/scan_/$scanId': typeof AuthenticatedScanScanIdRoute
-  '/api/scan/stream': typeof ApiScanStreamRoute
   '/_authenticated/intelligence/entity/$entityId': typeof AuthenticatedIntelligenceEntityEntityIdRoute
 }
 export interface FileRouteTypes {
@@ -216,12 +198,10 @@ export interface FileRouteTypes {
     | '/profile'
     | '/scan'
     | '/settings'
-    | '/api/health'
     | '/intelligence/$reportId'
     | '/intelligence/report'
     | '/intelligence/search'
     | '/scan/$scanId'
-    | '/api/scan/stream'
     | '/intelligence/entity/$entityId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -237,12 +217,10 @@ export interface FileRouteTypes {
     | '/profile'
     | '/scan'
     | '/settings'
-    | '/api/health'
     | '/intelligence/$reportId'
     | '/intelligence/report'
     | '/intelligence/search'
     | '/scan/$scanId'
-    | '/api/scan/stream'
     | '/intelligence/entity/$entityId'
   id:
     | '__root__'
@@ -259,12 +237,10 @@ export interface FileRouteTypes {
     | '/_authenticated/profile'
     | '/_authenticated/scan'
     | '/_authenticated/settings'
-    | '/api/health'
     | '/_authenticated/intelligence/$reportId'
     | '/_authenticated/intelligence/report'
     | '/_authenticated/intelligence/search'
     | '/_authenticated/scan_/$scanId'
-    | '/api/scan/stream'
     | '/_authenticated/intelligence/entity/$entityId'
   fileRoutesById: FileRoutesById
 }
@@ -274,8 +250,6 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   DemoRoute: typeof DemoRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
-  ApiHealthRoute: typeof ApiHealthRoute
-  ApiScanStreamRoute: typeof ApiScanStreamRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -371,13 +345,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/api/health': {
-      id: '/api/health'
-      path: '/api/health'
-      fullPath: '/api/health'
-      preLoaderRoute: typeof ApiHealthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_authenticated/intelligence/$reportId': {
       id: '/_authenticated/intelligence/$reportId'
       path: '/$reportId'
@@ -405,13 +372,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/scan/$scanId'
       preLoaderRoute: typeof AuthenticatedScanScanIdRouteImport
       parentRoute: typeof AuthenticatedRoute
-    }
-    '/api/scan/stream': {
-      id: '/api/scan/stream'
-      path: '/api/scan/stream'
-      fullPath: '/api/scan/stream'
-      preLoaderRoute: typeof ApiScanStreamRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/intelligence/entity/$entityId': {
       id: '/_authenticated/intelligence/entity/$entityId'
@@ -479,8 +439,6 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   DemoRoute: DemoRoute,
   ResetPasswordRoute: ResetPasswordRoute,
-  ApiHealthRoute: ApiHealthRoute,
-  ApiScanStreamRoute: ApiScanStreamRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -21,5 +21,8 @@ export default defineConfig({
   server: {
     host: "::",
     port: 8080,
+  },
+  ssr: {
+    external: ["firebase-admin", "@google-cloud/firestore"],
   }
 });

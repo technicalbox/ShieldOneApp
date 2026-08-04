@@ -4,7 +4,7 @@ import "../_libs/firebase.mjs";
 import { n as require_react } from "../_libs/@radix-ui/react-compose-refs+[...].mjs";
 import { g as useNavigate, h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
-import { l as auth } from "./router-BWLQ52fo.mjs";
+import { l as auth } from "./router-DUp5wjE5.mjs";
 import { h as MailCheck } from "../_libs/lucide-react.mjs";
 import { t as Reveal } from "./reveal-BsKBjyoS.mjs";
 import { t as Eyebrow } from "./surfaces-avIefNqQ.mjs";
