@@ -4,7 +4,8 @@ import { ArrowLeft, ShieldAlert, Activity, GitCommit } from "lucide-react";
 import { Reveal } from "@/components/primitives/reveal";
 import { Action } from "@/components/primitives/action";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase/client";
+import { doc, getDoc, collection, getDocs, query, where, orderBy, limit } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ThreatEntity, ThreatReport } from "@/lib/intelligence/types";
 import { ReportCard } from "@/components/intelligence/report-card";
@@ -23,41 +24,29 @@ function EntityDetailPage() {
     queryKey: ["intelligence", "entity", entityId],
     queryFn: async () => {
       // Fetch entity
-      const { data: entityData, error: entityError } = await supabase
-        .from("threat_entities" as any)
-        .select("*")
-        .eq("id", entityId)
-        .single();
-        
-      if (entityError) throw entityError;
-      
-      const entity = entityData as ThreatEntity;
+      const entityRef = doc(db, "entities", entityId);
+      const entitySnap = await getDoc(entityRef);
+      if (!entitySnap.exists()) throw new Error("Entity not found.");
+      const entity = { id: entitySnap.id, ...entitySnap.data() } as ThreatEntity;
 
-      // Fetch related reports
-      // Since reports have phone_numbers, urls, etc. as arrays, we can search if the array contains this value.
-      // But it's easier to just do an ilike search on the whole row for now or use the specific column.
-      let column = "";
-      if (entity.entity_type === "phone") column = "phone_numbers";
-      else if (entity.entity_type === "url" || entity.entity_type === "domain") column = "urls";
-      else if (entity.entity_type === "email") column = "email_addresses";
-      else if (entity.entity_type === "bank_account") column = "bank_accounts";
-      else if (entity.entity_type === "upi") column = "upi_ids";
+      // Fetch related reports — Firestore doesn't support array-contains with dynamic columns,
+      // so we fetch recent verified reports and filter client-side
+      const reportsRef = collection(db, "reports");
+      const rQ = query(reportsRef, where("status", "==", "verified"), orderBy("created_at", "desc"), limit(100));
+      const rSnap = await getDocs(rQ);
+      const allReports = rSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
 
-      let reportsData = [];
-      if (column) {
-        const { data: rd } = await supabase
-          .from("threat_reports" as any)
-          .select("*, profiles(display_name)")
-          .contains(column, [entity.entity_value])
-          .eq("status", "verified")
-          .order("created_at", { ascending: false })
-          .limit(10);
-        reportsData = rd || [];
-      }
+      // Filter reports that mention this entity value
+      const entityVal = entity.entity_value?.toLowerCase() || "";
+      const reportsData = allReports.filter((r) => {
+        const desc = (r.description || "").toLowerCase();
+        const title = (r.title || "").toLowerCase();
+        return desc.includes(entityVal) || title.includes(entityVal);
+      }).slice(0, 10);
 
       return {
         entity,
-        reports: reportsData as (ThreatReport & { profiles?: { display_name: string } })[],
+        reports: reportsData as ThreatReport[],
       };
     },
   });

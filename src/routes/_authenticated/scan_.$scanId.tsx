@@ -5,7 +5,8 @@ import { Reveal } from "@/components/primitives/reveal";
 import { Eyebrow } from "@/components/primitives/surfaces";
 import { ScanResult } from "@/components/scanner/scan-result";
 import { Action } from "@/components/primitives/action";
-import { supabase } from "@/lib/supabase/client";
+import { doc, getDoc, collection, getDocs } from "firebase/firestore";
+import { db, auth } from "@/lib/firebase/client";
 import {
   type EvidenceItem,
   type EvidenceKind,
@@ -28,13 +29,17 @@ export const Route = createFileRoute("/_authenticated/scan_/$scanId")({
 });
 
 async function fetchScan(scanId: string): Promise<ScanReport> {
-  const [{ data: scan, error }, { data: findings }] = await Promise.all([
-    supabase.from("scans").select("*").eq("id", scanId).maybeSingle(),
-    supabase.from("scan_findings").select("*").eq("scan_id", scanId),
-  ]);
+  const userId = auth.currentUser?.uid;
+  if (!userId) throw new Error("Not authenticated.");
 
-  if (error) throw new Error(error.message);
-  if (!scan) throw new Error("That scan could not be found.");
+  const scanRef = doc(db, `users/${userId}/scans`, scanId);
+  const scanSnap = await getDoc(scanRef);
+  if (!scanSnap.exists()) throw new Error("That scan could not be found.");
+  const scan = scanSnap.data() as any;
+
+  const findingsRef = collection(db, `users/${userId}/scans/${scanId}/findings`);
+  const findingsSnap = await getDocs(findingsRef);
+  const findings = findingsSnap.docs.map((d) => d.data());
 
   const evidence: EvidenceItem[] = (findings ?? []).map((finding) => ({
     quote: finding.evidence_span ?? "",

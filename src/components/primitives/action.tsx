@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const actionVariants = cva(
-  "group relative inline-flex items-center gap-3 rounded-pill font-medium transition-all duration-300 ease-out-expo disabled:pointer-events-none disabled:opacity-50",
+  "group relative inline-flex items-center gap-3 rounded-pill font-medium transition-all duration-300 ease-out-expo disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed",
   {
     variants: {
       variant: {

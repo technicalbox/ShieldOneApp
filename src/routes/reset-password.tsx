@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { supabase } from "@/lib/supabase/client";
+import { sendPasswordResetEmail, confirmPasswordReset, verifyPasswordResetCode } from "firebase/auth";
+import { auth } from "@/lib/firebase/client";
 import { friendlyAuthError } from "@/lib/auth/errors";
 import { Action } from "@/components/primitives/action";
 import { Eyebrow } from "@/components/primitives/surfaces";
@@ -27,17 +28,26 @@ function ResetPasswordPage() {
   const [error, setError] = useState<ReturnType<typeof friendlyAuthError> | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
+  
+  // Firebase sends an oobCode in the query string for password resets
+  const [oobCode, setOobCode] = useState<string | null>(null);
   const [recovery, setRecovery] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const hash = window.location.hash;
-    if (hash.includes("type=recovery")) setRecovery(true);
-
-    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") setRecovery(true);
-    });
-    return () => listener.subscription.unsubscribe();
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("oobCode");
+    const mode = params.get("mode");
+    
+    if (code && mode === "resetPassword") {
+      setOobCode(code);
+      setRecovery(true);
+      
+      // Optionally verify the code immediately
+      verifyPasswordResetCode(auth, code).catch((err) => {
+        setError(friendlyAuthError(err));
+      });
+    }
   }, []);
 
   function validate(): boolean {
@@ -60,16 +70,12 @@ function ResetPasswordPage() {
     setSubmitting(true);
 
     try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/reset-password`,
+      await sendPasswordResetEmail(auth, email.trim(), {
+        url: `${window.location.origin}/reset-password`,
       });
-      if (resetError) {
-        setError(friendlyAuthError(resetError));
-      } else {
-        setSent(true);
-      }
-    } catch {
-      setError(friendlyAuthError(null));
+      setSent(true);
+    } catch (err: any) {
+      setError(friendlyAuthError(err));
     }
     setSubmitting(false);
   }
@@ -86,8 +92,8 @@ function ResetPasswordPage() {
           </Link>
 
           <div className="glass rounded-2xl p-8 md:p-10">
-            {recovery ? (
-              <NewPasswordForm />
+            {recovery && oobCode ? (
+              <NewPasswordForm oobCode={oobCode} />
             ) : sent ? (
               <Reveal>
                 <div className="flex flex-col items-center gap-6 text-center">
@@ -160,7 +166,7 @@ function ResetPasswordPage() {
   );
 }
 
-function NewPasswordForm() {
+function NewPasswordForm({ oobCode }: { oobCode: string }) {
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -185,15 +191,11 @@ function NewPasswordForm() {
     setSubmitting(true);
 
     try {
-      const { error: updateError } = await supabase.auth.updateUser({ password });
-      if (updateError) {
-        setError(friendlyAuthError(updateError));
-      } else {
-        setDone(true);
-        setTimeout(() => navigate({ to: "/dashboard", replace: true }), 1200);
-      }
-    } catch {
-      setError(friendlyAuthError(null));
+      await confirmPasswordReset(auth, oobCode, password);
+      setDone(true);
+      setTimeout(() => navigate({ to: "/auth", replace: true }), 1500);
+    } catch (err: any) {
+      setError(friendlyAuthError(err));
     }
     setSubmitting(false);
   }
@@ -207,7 +209,7 @@ function NewPasswordForm() {
           </div>
           <h1 className="display-md text-balance">Your password has been updated.</h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Your account is secure. Taking you to your dashboard…
+            Your account is secure. Taking you to the sign in page…
           </p>
         </div>
       </Reveal>
@@ -221,7 +223,7 @@ function NewPasswordForm() {
       </Reveal>
       <h1 className="display-md mb-3 text-center text-balance">Set a new password</h1>
       <p className="mb-8 text-center text-sm leading-relaxed text-muted-foreground">
-        Pick a password you have not used before. You will stay signed in on this device.
+        Pick a password you have not used before.
       </p>
       <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
         {error && <AuthErrorCard {...error} />}

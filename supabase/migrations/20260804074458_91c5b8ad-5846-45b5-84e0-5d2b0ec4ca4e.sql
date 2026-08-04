@@ -1,1 +1,0 @@
-ALTER TABLE public.scans DROP CONSTRAINT IF EXISTS scans_confidence_check;

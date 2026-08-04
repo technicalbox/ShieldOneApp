@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Shared validation rules
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      // Admins have a custom claim `admin: true`
+      return isAuthenticated() && request.auth.token.admin == true;
+    }
+
+    // Users and nested user collections
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+      
+      match /profile/{document=**} {
+        allow read, write: if isOwner(userId);
+      }
+      match /settings/{document=**} {
+        allow read, write: if isOwner(userId);
+      }
+      match /notifications/{document=**} {
+        allow read, write: if isOwner(userId);
+      }
+      match /scans/{document=**} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Global intelligence collections (Read-only for users, written by Functions/Admin)
+    match /threat_entities/{entityId} {
+      allow read: if isAuthenticated();
+      allow write: if false; 
+    }
+    
+    match /campaigns/{campaignId} {
+      allow read: if isAuthenticated();
+      allow write: if false; 
+    }
+    
+    match /reports/{reportId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    
+    match /graph/{document=**} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    
+    match /learning/{document=**} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+  }
+}

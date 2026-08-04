@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase/client";
 
 export type SessionState = "unknown" | "signed-in" | "signed-out";
 
@@ -11,20 +12,20 @@ export function useSessionState(): SessionState {
   const [state, setState] = useState<SessionState>("unknown");
 
   useEffect(() => {
-    if (!isSupabaseConfigured()) {
-      setState("signed-out");
-      return;
-    }
     let mounted = true;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (mounted) setState(session ? "signed-in" : "signed-out");
+    
+    // Check initial state immediately if it's already resolved
+    if (auth.currentUser) {
+      setState("signed-in");
+    }
+
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (mounted) setState(user ? "signed-in" : "signed-out");
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (mounted) setState(session ? "signed-in" : "signed-out");
-    });
+    
     return () => {
       mounted = false;
-      listener.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 

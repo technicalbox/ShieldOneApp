@@ -5,7 +5,8 @@ import { Action } from "@/components/primitives/action";
 import { SearchInput } from "@/components/intelligence/search-input";
 import { ReportCard } from "@/components/intelligence/report-card";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase/client";
+import { collection, query as firestoreQuery, getDocs, orderBy, where, limit } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
 import { normalizeEntity } from "@/lib/intelligence/search";
 import type { ThreatReport, ThreatEntity } from "@/lib/intelligence/types";
 
@@ -26,36 +27,35 @@ function SearchPage() {
     navigate({ to: "/intelligence/search", search: { q: newQuery } });
   };
 
-  // Perform search
+  // Perform search — Firestore doesn't support ILIKE, so we fetch and filter client-side
   const { data: results, isLoading } = useQuery({
     queryKey: ["intelligence", "search", query],
     queryFn: async () => {
       if (!query) return { reports: [], entities: [] };
-      
-      // We normalize the query as if it were any entity type to see if it matches
-      const phoneNorm = normalizeEntity("phone", query);
-      const urlNorm = normalizeEntity("url", query);
-      const emailNorm = normalizeEntity("email", query);
-      
-      // 1. Search entities
-      const { data: entitiesData } = await supabase
-        .from("threat_entities" as any)
-        .select("*")
-        .or(`normalized_value.ilike.%${phoneNorm}%,normalized_value.ilike.%${urlNorm}%,normalized_value.ilike.%${emailNorm}%`)
-        .limit(10);
-        
-      // 2. Search reports (title, description, scam_type)
-      const { data: reportsData } = await supabase
-        .from("threat_reports" as any)
-        .select("*, profiles(display_name)")
-        .or(`title.ilike.%${query}%,description.ilike.%${query}%,scam_type.ilike.%${query}%`)
-        .eq("status", "verified")
-        .limit(20);
 
-      return {
-        reports: (reportsData || []) as (ThreatReport & { profiles?: { display_name: string } })[],
-        entities: (entitiesData || []) as ThreatEntity[],
-      };
+      const lowerQuery = query.toLowerCase();
+
+      // 1. Search entities — fetch recent and filter client-side
+      const entitiesRef = collection(db, "entities");
+      const eQ = firestoreQuery(entitiesRef, orderBy("risk_score", "desc"), limit(100));
+      const eSnap = await getDocs(eQ);
+      const allEntities = eSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as ThreatEntity[];
+      const entities = allEntities.filter((e) =>
+        (e.normalized_value || "").toLowerCase().includes(lowerQuery)
+      ).slice(0, 10);
+
+      // 2. Search reports — fetch verified and filter client-side
+      const reportsRef = collection(db, "reports");
+      const rQ = firestoreQuery(reportsRef, where("status", "==", "verified"), orderBy("created_at", "desc"), limit(100));
+      const rSnap = await getDocs(rQ);
+      const allReports = rSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as ThreatReport[];
+      const reports = allReports.filter((r) =>
+        (r.title || "").toLowerCase().includes(lowerQuery) ||
+        (r.description || "").toLowerCase().includes(lowerQuery) ||
+        (r.scam_type || "").toLowerCase().includes(lowerQuery)
+      ).slice(0, 20);
+
+      return { reports, entities };
     },
     enabled: query.length > 2,
   });

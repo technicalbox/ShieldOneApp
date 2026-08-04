@@ -1,12 +1,23 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Session, User } from "@supabase/supabase-js";
-import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
-import type { Profile, UserRole } from "@/lib/supabase/types";
+import { onAuthStateChanged, User, signOut as firebaseSignOut } from "firebase/auth";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase/client";
+
+// Define our types mapping to the Firestore structure we planned
+export type UserProfile = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  created_at: string;
+};
+
+export type UserRole = {
+  role: "admin" | "user";
+};
 
 type AuthState = {
   user: User | null;
-  session: Session | null;
-  profile: Profile | null;
+  profile: UserProfile | null;
   role: UserRole | null;
   loading: boolean;
 };
@@ -20,7 +31,6 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const UNAUTHED_STATE: AuthState = {
   user: null,
-  session: null,
   profile: null,
   role: null,
   loading: false,
@@ -33,62 +43,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   async function loadProfile(userId: string) {
-    const [profileResult, roleResult] = await Promise.all([
-      supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-      supabase.from("user_roles").select("*").eq("user_id", userId).maybeSingle(),
-    ]);
-    setState((prev) => ({
-      ...prev,
-      profile: (profileResult.data as Profile | null) ?? null,
-      role: (roleResult.data as UserRole | null) ?? null,
-    }));
+    try {
+      // With our nested structure: users/{userId}/profile/main and users/{userId}/settings/role
+      // Or we can just store the profile directly in users/{userId} and role in users/{userId}/role/main
+      // Actually let's just fetch users/{userId}/profile/main
+      const profileRef = doc(db, `users/${userId}/profile`, "main");
+      const roleRef = doc(db, `users/${userId}/role`, "main");
+
+      const [profileSnap, roleSnap] = await Promise.all([
+        getDoc(profileRef),
+        getDoc(roleRef)
+      ]);
+
+      setState((prev) => ({
+        ...prev,
+        profile: profileSnap.exists() ? (profileSnap.data() as UserProfile) : null,
+        role: roleSnap.exists() ? (roleSnap.data() as UserRole) : null,
+      }));
+    } catch (e) {
+      console.error("Failed to load profile:", e);
+    }
   }
 
   useEffect(() => {
-    if (!isSupabaseConfigured()) {
-      setState(UNAUTHED_STATE);
-      return;
-    }
-
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!mounted) return;
-      if (session) {
+      if (user) {
         setState({
-          user: session.user,
-          session,
+          user,
           profile: null,
           role: null,
           loading: true,
         });
-        loadProfile(session.user.id);
+        await loadProfile(user.uid);
+        if (mounted) {
+          setState((prev) => ({ ...prev, loading: false }));
+        }
       } else {
         setState(UNAUTHED_STATE);
       }
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      (async () => {
-        if (session) {
-          setState({
-            user: session.user,
-            session,
-            profile: null,
-            role: null,
-            loading: true,
-          });
-          await loadProfile(session.user.id);
-          setState((prev) => ({ ...prev, loading: false }));
-        } else {
-          setState(UNAUTHED_STATE);
-        }
-      })();
-    });
-
     return () => {
       mounted = false;
-      listener.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
@@ -96,14 +96,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       signOut: async () => {
-        if (isSupabaseConfigured()) await supabase.auth.signOut();
+        await firebaseSignOut(auth);
         setState(UNAUTHED_STATE);
       },
       refreshProfile: async () => {
-        if (state.user) await loadProfile(state.user.id);
+        if (state.user) await loadProfile(state.user.uid);
       },
     }),
-    [state],
+    [state]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

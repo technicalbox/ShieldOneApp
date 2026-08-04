@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase/client";
+import { auth } from "@/lib/firebase/client";
 import type { ScanRequest, ScanStreamEvent } from "@/lib/scan/types";
 
 /** Streams the live pipeline from the server, one event per stage. */
@@ -7,11 +7,9 @@ export async function streamScan(
   onEvent: (event: ScanStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const token = session?.access_token;
-  if (!token) throw new Error("Your session expired. Sign in again to run a scan.");
+  const user = auth.currentUser;
+  if (!user) throw new Error("Your session expired. Sign in again to run a scan.");
+  const token = await user.getIdToken();
 
   const init: RequestInit = {
     method: "POST",

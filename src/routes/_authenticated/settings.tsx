@@ -6,7 +6,7 @@ import { Reveal } from "@/components/primitives/reveal";
 import { Eyebrow } from "@/components/primitives/surfaces";
 import { Action } from "@/components/primitives/action";
 import { useAuth } from "@/lib/auth/auth-context";
-import { supabase } from "@/lib/supabase/client";
+import { updatePassword } from "firebase/auth";
 import { friendlyAuthError } from "@/lib/auth/errors";
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -52,9 +52,13 @@ function SettingsPage() {
       return;
     }
     setPwSaving(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    setPwSaving(false);
-    if (error) {
+    try {
+      if (user) {
+        await updatePassword(user, password);
+      }
+      setPwSaving(false);
+    } catch (error: any) {
+      setPwSaving(false);
       setPwError(friendlyAuthError(error).message);
       return;
     }

@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import { auth } from "@/lib/firebase/client";
 import { AuthNav } from "@/components/dashboard/auth-nav";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -8,15 +8,10 @@ export const Route = createFileRoute("/_authenticated")({
     meta: [{ name: "robots", content: "noindex, nofollow" }],
   }),
   beforeLoad: async ({ location }) => {
-    if (!isSupabaseConfigured()) {
-      throw redirect({ to: "/auth", search: { redirect: location.pathname }, replace: true });
-    }
+    // Wait for Firebase to initialize its auth state from IndexedDB
+    await auth.authStateReady();
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
+    if (!auth.currentUser) {
       throw redirect({
         to: "/auth",
         search: { redirect: location.pathname },

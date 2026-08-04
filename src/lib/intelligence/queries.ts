@@ -1,6 +1,17 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase/client";
-import type { Database } from "@/integrations/supabase/types";
+import {
+  collection,
+  query,
+  orderBy,
+  limit as firestoreLimit,
+  getDocs,
+  getDoc,
+  doc,
+  addDoc,
+  setDoc,
+  where,
+} from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
 import {
   type ThreatReport,
   type TrendingThreat,
@@ -22,24 +33,19 @@ export const intelligenceKeys = {
   votes: (reportId: string) => [...intelligenceKeys.all, "votes", reportId] as const,
 };
 
-// We cast the results because the supabase generated types for these new tables
-// won't exist until the types are regenerated, but we know the shapes from our manual types.ts
-
 export function useThreatReports(filters?: { status?: string; scam_type?: string }) {
   return useQuery({
     queryKey: [...intelligenceKeys.reports(), filters],
     queryFn: async () => {
-      let query = supabase
-        .from("threat_reports" as any)
-        .select(`*, profiles(display_name)`)
-        .order("created_at", { ascending: false });
+      const reportsRef = collection(db, "reports");
+      const constraints: any[] = [orderBy("created_at", "desc")];
 
-      if (filters?.status) query = query.eq("status", filters.status);
-      if (filters?.scam_type) query = query.eq("scam_type", filters.scam_type);
+      if (filters?.status) constraints.push(where("status", "==", filters.status));
+      if (filters?.scam_type) constraints.push(where("scam_type", "==", filters.scam_type));
 
-      const { data, error } = await query;
-      if (error) throw error;
-      return data as unknown as (ThreatReport & { profiles: { display_name: string } | null })[];
+      const q = query(reportsRef, ...constraints);
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as unknown as ThreatReport);
     },
   });
 }
@@ -49,13 +55,14 @@ export function useMyReports(userId?: string) {
     queryKey: intelligenceKeys.myReports(),
     queryFn: async () => {
       if (!userId) return [];
-      const { data, error } = await supabase
-        .from("threat_reports" as any)
-        .select("*")
-        .eq("reporter_id", userId)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as ThreatReport[];
+      const reportsRef = collection(db, "reports");
+      const q = query(
+        reportsRef,
+        where("reporter_id", "==", userId),
+        orderBy("created_at", "desc")
+      );
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as ThreatReport);
     },
     enabled: !!userId,
   });
@@ -65,13 +72,10 @@ export function useThreatReport(id: string) {
   return useQuery({
     queryKey: intelligenceKeys.report(id),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("threat_reports" as any)
-        .select(`*, profiles(display_name)`)
-        .eq("id", id)
-        .single();
-      if (error) throw error;
-      return data as unknown as ThreatReport & { profiles: { display_name: string } | null };
+      const docRef = doc(db, "reports", id);
+      const docSnap = await getDoc(docRef);
+      if (!docSnap.exists()) throw new Error("Report not found");
+      return { id: docSnap.id, ...docSnap.data() } as unknown as ThreatReport;
     },
     enabled: !!id,
   });
@@ -81,14 +85,15 @@ export function useTrendingThreats() {
   return useQuery({
     queryKey: intelligenceKeys.trending(),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("trending_threats" as any)
-        .select("*")
-        .eq("active", true)
-        .order("report_count", { ascending: false })
-        .limit(10);
-      if (error) throw error;
-      return data as TrendingThreat[];
+      const ref = collection(db, "campaigns");
+      const q = query(
+        ref,
+        where("active", "==", true),
+        orderBy("report_count", "desc"),
+        firestoreLimit(10)
+      );
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as TrendingThreat);
     },
   });
 }
@@ -97,13 +102,16 @@ export function useSubmitReport() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: SubmitReportInput & { reporter_id: string }) => {
-      const { data, error } = await supabase
-        .from("threat_reports" as any)
-        .insert(input)
-        .select()
-        .single();
-      if (error) throw error;
-      return data as ThreatReport;
+      const reportsRef = collection(db, "reports");
+      const docRef = await addDoc(reportsRef, {
+        ...input,
+        created_at: new Date().toISOString(),
+        status: "pending",
+        upvotes: 0,
+        downvotes: 0,
+      });
+      const snap = await getDoc(docRef);
+      return { id: snap.id, ...snap.data() } as ThreatReport;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: intelligenceKeys.reports() });
@@ -123,13 +131,14 @@ export function useVoteReport() {
       userId: string;
       voteType: "up" | "down";
     }) => {
-      const { error } = await supabase.from("report_votes" as any).upsert(
-        { report_id: reportId, user_id: userId, vote_type: voteType },
-        { onConflict: "report_id,user_id" }
-      );
-      if (error) throw error;
-      
-      // Also need to call a function or update the denormalized counts on threat_reports
+      // Store the vote as a doc keyed by `${reportId}_${userId}` for upsert behaviour
+      const voteRef = doc(db, "report_votes", `${reportId}_${userId}`);
+      await setDoc(voteRef, {
+        report_id: reportId,
+        user_id: userId,
+        vote_type: voteType,
+        updated_at: new Date().toISOString(),
+      });
     },
     onSuccess: (_, { reportId }) => {
       queryClient.invalidateQueries({ queryKey: intelligenceKeys.votes(reportId) });
@@ -146,25 +155,22 @@ export function useGraphData() {
   return useQuery({
     queryKey: intelligenceKeys.all,
     queryFn: async (): Promise<GraphData> => {
-      // For MVP, we'll fetch recent reports and entities and link them if the report mentions the entity.
       // 1. Fetch top 50 entities
-      const { data: entities, error: eErr } = await supabase
-        .from("threat_entities" as any)
-        .select("*")
-        .order("risk_score", { ascending: false })
-        .limit(50);
-        
-      if (eErr) throw eErr;
+      const entitiesRef = collection(db, "entities");
+      const eQ = query(entitiesRef, orderBy("risk_score", "desc"), firestoreLimit(50));
+      const eSnap = await getDocs(eQ);
+      const entities = eSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
       // 2. Fetch recent verified reports
-      const { data: reports, error: rErr } = await supabase
-        .from("threat_reports" as any)
-        .select("*")
-        .eq("status", "verified")
-        .order("created_at", { ascending: false })
-        .limit(30);
-
-      if (rErr) throw rErr;
+      const reportsRef = collection(db, "reports");
+      const rQ = query(
+        reportsRef,
+        where("status", "==", "verified"),
+        orderBy("created_at", "desc"),
+        firestoreLimit(30)
+      );
+      const rSnap = await getDocs(rQ);
+      const reports = rSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
       const nodes: GraphNode[] = [];
       const links: GraphLink[] = [];
@@ -175,9 +181,7 @@ export function useGraphData() {
 
       reports.forEach((r: any) => {
         nodes.push({ id: `report_${r.id}`, type: "report", label: r.title, risk_score: r.scam_type === 'other' ? 50 : 80 });
-        
-        // Very basic mock linking for the UI visual:
-        // If a report description contains an entity value, link them
+
         const desc = (r.description || "").toLowerCase();
         entities.forEach((e: any) => {
            if (desc.includes(e.normalized_value.toLowerCase())) {

@@ -46,9 +46,20 @@ const GENERIC: FriendlyError = {
   nextStep: "Please try again. If the problem continues, contact support.",
 };
 
-export function friendlyAuthError(error: { message?: string } | null): FriendlyError {
-  const msg = (error?.message ?? "").toLowerCase();
+export function friendlyAuthError(error: { message?: string, code?: string } | null): FriendlyError {
+  if (!error) return GENERIC;
+  
+  const msg = (error.message ?? "").toLowerCase();
+  const code = (error.code ?? "");
 
+  // Firebase Error Codes
+  if (code === "auth/email-already-in-use") return EMAIL_TAKEN;
+  if (code === "auth/invalid-credential" || code === "auth/user-not-found" || code === "auth/wrong-password") return INVALID_CREDENTIALS;
+  if (code === "auth/too-many-requests") return RATE_LIMITED;
+  if (code === "auth/weak-password") return WEAK_PASSWORD;
+  if (code === "auth/network-request-failed") return NETWORK;
+
+  // Fallbacks for messages
   if (msg.includes("already registered") || msg.includes("already been registered")) return EMAIL_TAKEN;
   if (msg.includes("invalid login") || msg.includes("invalid credentials")) return INVALID_CREDENTIALS;
   if (msg.includes("rate limit") || msg.includes("too many") || msg.includes("over_email_send_rate")) return RATE_LIMITED;

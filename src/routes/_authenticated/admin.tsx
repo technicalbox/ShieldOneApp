@@ -7,7 +7,8 @@ import { Reveal } from "@/components/primitives/reveal";
 import { Eyebrow } from "@/components/primitives/surfaces";
 const ThreatGraph = React.lazy(() => import("@/components/graph/threat-graph").then(m => ({ default: m.ThreatGraph })));
 import { useGraphData } from "@/lib/intelligence/queries";
-import { supabase } from "@/lib/supabase/client";
+import { collection, query, where, orderBy, getDocs, doc, updateDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -31,19 +32,16 @@ function AdminDashboard() {
   const { data: pendingReports, refetch } = useQuery({
     queryKey: ["admin", "pending_reports"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("threat_reports")
-        .select("*")
-        .eq("status", "pending")
-        .order("created_at", { ascending: false });
-      
-      if (error) throw error;
-      return data;
+      const reportsRef = collection(db, "reports");
+      const q = query(reportsRef, where("status", "==", "pending"), orderBy("created_at", "desc"));
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
     },
   });
 
   const handleStatusUpdate = async (id: string, status: string) => {
-    await supabase.from("threat_reports").update({ status }).eq("id", id);
+    const reportRef = doc(db, "reports", id);
+    await updateDoc(reportRef, { status });
     refetch();
   };
 

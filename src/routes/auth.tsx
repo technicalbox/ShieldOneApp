@@ -1,16 +1,19 @@
 import { useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { lovable } from "@/integrations/lovable/index";
-import { supabase } from "@/lib/supabase/client";
+import { Link, useNavigate, createFileRoute, redirect } from "@tanstack/react-router";
+import { 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword, 
+  signInWithPopup, 
+  GoogleAuthProvider 
+} from "firebase/auth";
+import { auth } from "@/lib/firebase/client";
 import { friendlyAuthError } from "@/lib/auth/errors";
 import { Action } from "@/components/primitives/action";
 import { Eyebrow } from "@/components/primitives/surfaces";
 import { Reveal } from "@/components/primitives/reveal";
 import { AuthInput, AuthLabel, AuthFieldError, AuthErrorCard } from "@/components/auth/auth-fields";
 import { ShieldGlow } from "@/components/three/shield-glow";
-import { ShieldCheck, MailCheck } from "lucide-react";
-import { createFileRoute, redirect } from "@tanstack/react-router";
-import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { ShieldCheck } from "lucide-react";
 
 const SAFE_REDIRECT = /^\/[A-Za-z0-9\-._~/]*$/;
 
@@ -35,11 +38,10 @@ export const Route = createFileRoute("/auth")({
     ],
   }),
   beforeLoad: async ({ search }) => {
-    if (!isSupabaseConfigured()) return;
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (session) {
+    // Basic synchronous check since Firebase restores state asynchronously.
+    // The proper redirect will happen via AuthContext if needed, 
+    // but if we already know they are logged in, we can redirect fast.
+    if (auth.currentUser) {
       throw redirect({ to: search.redirect ?? "/dashboard", replace: true });
     }
   },
@@ -118,25 +120,15 @@ function AuthForm({ mode }: { mode: Mode }) {
   async function handleGoogle() {
     setError(null);
     setGooglePending(true);
-    if (redirectTo) {
-      try {
-        window.sessionStorage.setItem("shieldone:redirect", redirectTo);
-      } catch {
-        /* storage unavailable — fall back to the dashboard */
-      }
-    }
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: window.location.origin,
-    });
-    if (result.error) {
-      setError(friendlyAuthError(result.error as { message?: string }));
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+      navigate({ to: destination, replace: true });
+    } catch (err: any) {
+      setError(friendlyAuthError(err));
       setGooglePending(false);
-      return;
     }
-    if (result.redirected) return;
-    navigate({ to: destination, replace: true });
   }
-
 
   function validate(): boolean {
     const errors: Record<string, string> = {};
@@ -157,32 +149,15 @@ function AuthForm({ mode }: { mode: Mode }) {
 
     try {
       if (mode === "signup") {
-        const { error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { emailRedirectTo: `${window.location.origin}/auth` },
-        });
-        if (signUpError) {
-          setError(friendlyAuthError(signUpError));
-          setSubmitting(false);
-          return;
-        }
+        await createUserWithEmailAndPassword(auth, email.trim(), password);
         setSignupComplete(true);
         setSubmitting(false);
       } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) {
-          setError(friendlyAuthError(signInError));
-          setSubmitting(false);
-          return;
-        }
+        await signInWithEmailAndPassword(auth, email.trim(), password);
         navigate({ to: "/dashboard", replace: true });
       }
-    } catch {
-      setError(friendlyAuthError(null));
+    } catch (err: any) {
+      setError(friendlyAuthError(err));
       setSubmitting(false);
     }
   }
@@ -195,22 +170,16 @@ function AuthForm({ mode }: { mode: Mode }) {
             <ShieldCheck className="size-8 text-safe" aria-hidden />
           </div>
           <h2 className="display-md max-w-[20ch] text-balance">
-            Check your email to activate your ShieldOne account.
+            Account created successfully.
           </h2>
           <p className="max-w-[44ch] text-sm leading-relaxed text-muted-foreground">
-            We sent a confirmation link to{" "}
-            <span className="text-foreground">{email}</span>. Click the link to activate
-            your account, then sign in.
+            You can now proceed to the dashboard.
           </p>
           <button
-            onClick={() => {
-              setSignupComplete(false);
-              setEmail("");
-              setPassword("");
-            }}
+            onClick={() => navigate({ to: "/dashboard", replace: true })}
             className="text-sm text-signal underline-offset-4 hover:underline"
           >
-            Back to sign in
+            Go to Dashboard
           </button>
         </div>
       </Reveal>
@@ -285,16 +254,6 @@ function AuthForm({ mode }: { mode: Mode }) {
           </svg>
           {googlePending ? "Connecting to Google…" : "Continue with Google"}
         </button>
-
-
-        {mode === "login" && (
-          <Link
-            to="/reset-password"
-            className="text-center text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          >
-            Forgot your password?
-          </Link>
-        )}
       </form>
     </Reveal>
   );

@@ -6,7 +6,9 @@ import { Eyebrow } from "@/components/primitives/surfaces";
 import { Action } from "@/components/primitives/action";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useAvatarUrl } from "@/lib/dashboard/use-avatar-url";
-import { supabase } from "@/lib/supabase/client";
+import { doc, setDoc } from "firebase/firestore";
+import { ref, uploadBytes } from "firebase/storage";
+import { db, storage } from "@/lib/firebase/client";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { toast } from "sonner";
 
@@ -37,8 +39,8 @@ function ProfilePage() {
     setDisplayName(profile?.display_name ?? "");
   }, [profile?.display_name]);
 
-  const joined = user?.created_at
-    ? new Date(user.created_at).toLocaleDateString(undefined, {
+  const joined = user?.metadata?.creationTime
+    ? new Date(user.metadata.creationTime).toLocaleDateString(undefined, {
         year: "numeric",
         month: "long",
         day: "numeric",
@@ -56,18 +58,17 @@ function ProfilePage() {
       return;
     }
     setSaving(true);
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({ display_name: name })
-      .eq("id", user.id);
-    setSaving(false);
-    if (updateError) {
+    try {
+      const profileRef = doc(db, `users/${user.uid}/profile`, "main");
+      await setDoc(profileRef, { display_name: name, id: user.uid }, { merge: true });
+      setSaving(false);
+      await refreshProfile();
+      setSaved(true);
+      toast.success("Profile updated successfully.");
+    } catch {
+      setSaving(false);
       toast.error("That change could not be saved. Please try again.");
-      return;
     }
-    await refreshProfile();
-    setSaved(true);
-    toast.success("Profile updated successfully.");
   }
 
   async function handleAvatar(file: File | undefined) {
@@ -83,28 +84,21 @@ function ProfilePage() {
       return;
     }
     setUploading(true);
-    const extension = file.name.split(".").pop()?.toLowerCase() ?? "jpg";
-    const path = `${user.id}/avatar-${Date.now()}.${extension}`;
-    const { error: uploadError } = await supabase.storage
-      .from("avatars")
-      .upload(path, file, { upsert: true, contentType: file.type });
-    if (uploadError) {
+    try {
+      const extension = file.name.split(".").pop()?.toLowerCase() ?? "jpg";
+      const path = `users/${user.uid}/avatars/avatar-${Date.now()}.${extension}`;
+      const storageRef = ref(storage, path);
+      await uploadBytes(storageRef, file, { contentType: file.type });
+      const profileRef = doc(db, `users/${user.uid}/profile`, "main");
+      await setDoc(profileRef, { avatar_url: path, id: user.uid }, { merge: true });
+      setUploading(false);
+      await refreshProfile();
+      setSaved(true);
+      toast.success("Profile picture updated.");
+    } catch {
       setUploading(false);
       toast.error("That picture could not be uploaded. Please try again.");
-      return;
     }
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({ avatar_url: path })
-      .eq("id", user.id);
-    setUploading(false);
-    if (updateError) {
-      toast.error("The picture uploaded but your profile could not be updated.");
-      return;
-    }
-    await refreshProfile();
-    setSaved(true);
-    toast.success("Profile picture updated.");
   }
 
   return (

@@ -1,5 +1,14 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase/client";
+import {
+  collection,
+  query,
+  orderBy,
+  limit as firestoreLimit,
+  getDocs,
+  doc,
+  writeBatch,
+} from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { Verdict } from "@/lib/scan/types";
 
@@ -21,24 +30,19 @@ export type NotificationRow = {
   created_at: string;
 };
 
-const SCAN_COLUMNS =
-  "id, verdict, confidence, summary, input_type, input_preview, created_at";
-
-/** All of the signed-in user's scans, newest first. RLS scopes the rows. */
-export function useScans(limit?: number) {
+/** All of the signed-in user's scans, newest first. */
+export function useScans(scanLimit?: number) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ["scans", user?.id, limit ?? "all"],
+    queryKey: ["scans", user?.uid, scanLimit ?? "all"],
     enabled: Boolean(user),
     queryFn: async (): Promise<ScanRow[]> => {
-      let query = supabase
-        .from("scans")
-        .select(SCAN_COLUMNS)
-        .order("created_at", { ascending: false });
-      if (limit) query = query.limit(limit);
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-      return (data ?? []) as ScanRow[];
+      if (!user) return [];
+      const scansRef = collection(db, `users/${user.uid}/scans`);
+      let q = query(scansRef, orderBy("created_at", "desc"));
+      if (scanLimit) q = query(q, firestoreLimit(scanLimit));
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ScanRow));
     },
   });
 }
@@ -73,34 +77,34 @@ export function useSafetySummary() {
   return { summary, isPending };
 }
 
-export function useNotifications(limit?: number) {
+export function useNotifications(notifLimit?: number) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ["notifications", user?.id, limit ?? "all"],
+    queryKey: ["notifications", user?.uid, notifLimit ?? "all"],
     enabled: Boolean(user),
     queryFn: async (): Promise<NotificationRow[]> => {
-      let query = supabase
-        .from("notifications")
-        .select("id, title, body, is_read, created_at")
-        .order("created_at", { ascending: false });
-      if (limit) query = query.limit(limit);
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-      return (data ?? []) as NotificationRow[];
+      if (!user) return [];
+      const notifsRef = collection(db, `users/${user.uid}/notifications`);
+      let q = query(notifsRef, orderBy("created_at", "desc"));
+      if (notifLimit) q = query(q, firestoreLimit(notifLimit));
+      const snapshot = await getDocs(q);
+      return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as NotificationRow));
     },
   });
 }
 
 export function useMarkNotificationRead() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      if (ids.length === 0) return;
-      const { error } = await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .in("id", ids);
-      if (error) throw new Error(error.message);
+      if (ids.length === 0 || !user) return;
+      const batch = writeBatch(db);
+      for (const id of ids) {
+        const notifRef = doc(db, `users/${user.uid}/notifications`, id);
+        batch.update(notifRef, { is_read: true });
+      }
+      await batch.commit();
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
@@ -110,18 +114,26 @@ export function useMarkNotificationRead() {
 
 /** Findings across the user's recent scans, used for the activity feed. */
 export function useRecentFindings(scanIds: string[]) {
+  const { user } = useAuth();
   return useQuery({
     queryKey: ["scan-findings", scanIds],
-    enabled: scanIds.length > 0,
+    enabled: scanIds.length > 0 && Boolean(user),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("scan_findings")
-        .select("id, scan_id, label, finding_type, severity, created_at")
-        .in("scan_id", scanIds)
-        .order("created_at", { ascending: false })
-        .limit(12);
-      if (error) throw new Error(error.message);
-      return data ?? [];
+      if (!user) return [];
+      // Findings are nested inside each scan document as a subcollection
+      // We need to query across multiple scan docs
+      const results: any[] = [];
+      for (const scanId of scanIds) {
+        const findingsRef = collection(db, `users/${user.uid}/scans/${scanId}/findings`);
+        const q = query(findingsRef, orderBy("created_at", "desc"), firestoreLimit(12));
+        const snapshot = await getDocs(q);
+        for (const d of snapshot.docs) {
+          results.push({ id: d.id, scan_id: scanId, ...d.data() });
+        }
+      }
+      // Sort all findings by created_at desc and take the first 12
+      results.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      return results.slice(0, 12);
     },
   });
 }
