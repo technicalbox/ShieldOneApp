@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scanStream = void 0;
+exports.health = exports.scanStream = void 0;
 const https_1 = require("firebase-functions/v2/https");
 const logger = __importStar(require("firebase-functions/logger"));
 const admin_1 = require("./admin");
@@ -49,6 +49,8 @@ function normalizeEntity(type, value) {
 exports.scanStream = (0, https_1.onRequest)({
     maxInstances: 10,
     region: "us-central1",
+    // @ts-ignore
+    enforceAppCheck: true,
     cors: true,
 }, async (req, res) => {
     if (req.method !== "POST") {
@@ -210,5 +212,55 @@ exports.scanStream = (0, https_1.onRequest)({
     finally {
         res.end();
     }
+});
+exports.health = (0, https_1.onRequest)({
+    maxInstances: 2,
+    region: "us-central1",
+    cors: true,
+}, async (req, res) => {
+    logger.info("ENVIRONMENT:", {
+        FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST,
+        FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST,
+        GCLOUD_PROJECT: process.env.GCLOUD_PROJECT
+    });
+    const status = {
+        status: "ok",
+        version: "1.0.0",
+        timestamp: new Date().toISOString(),
+        services: {
+            api: "up",
+            firestore: "unknown",
+            providers: "unknown",
+            gemini: "unknown",
+        }
+    };
+    // 1. Check Firestore
+    try {
+        await admin_1.db.collection("health_check").limit(1).get();
+        status.services.firestore = "up";
+    }
+    catch (e) {
+        status.services.firestore = "down";
+        status.status = "degraded";
+    }
+    // 2. Providers availability
+    try {
+        const { registry } = await Promise.resolve().then(() => __importStar(require("./providers/registry/ProviderRegistry")));
+        const providerCount = registry.getProvidersFor("domain").length + registry.getProvidersFor("ip").length;
+        status.services.providers = providerCount > 0 ? "up" : "down";
+    }
+    catch (e) {
+        status.services.providers = "error";
+    }
+    // 3. Gemini Key Check
+    if (process.env.GEMINI_API_KEY) {
+        status.services.gemini = "configured";
+    }
+    else {
+        status.services.gemini = "missing_key";
+        status.status = "degraded";
+    }
+    const statusCode = status.status === "ok" ? 200 : 503;
+    res.status(statusCode).json(status);
 });
 //# sourceMappingURL=index.js.map

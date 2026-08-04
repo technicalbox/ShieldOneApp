@@ -37,7 +37,11 @@ class ProviderRegistry {
                         return;
                     }
                 }
-                const result = await provider.enrich(type, value);
+                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Provider timeout')), 5000));
+                const result = await Promise.race([
+                    provider.enrich(type, value),
+                    timeoutPromise
+                ]);
                 if (result) {
                     results[provider.id] = result;
                     await cacheRef.set({
