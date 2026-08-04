@@ -51355,4 +51355,4 @@ function writeBatch(firestore) {
 */
 registerFirestore("node");
 //#endregion
-export { orderBy as a, updateDoc as c, collection as d, doc as f, limit as i, where as l, getDoc as n, query as o, getFirestore as p, getDocs as r, setDoc as s, addDoc as t, writeBatch as u };
+export { orderBy as a, updateDoc as c, collection as d, connectFirestoreEmulator as f, limit as i, where as l, getFirestore as m, getDoc as n, query as o, doc as p, getDocs as r, setDoc as s, addDoc as t, writeBatch as u };

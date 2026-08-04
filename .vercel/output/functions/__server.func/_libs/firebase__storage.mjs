@@ -1960,4 +1960,4 @@ function registerStorage() {
 }
 registerStorage();
 //#endregion
-export { uploadBytes as i, getStorage as n, ref as r, getDownloadURL as t };
+export { uploadBytes as a, ref as i, getDownloadURL as n, getStorage as r, connectStorageEmulator as t };

@@ -8,7 +8,7 @@ import { Eyebrow } from "@/components/primitives/surfaces";
 const ThreatGraph = React.lazy(() => import("@/components/graph/threat-graph").then(m => ({ default: m.ThreatGraph })));
 import { useGraphData } from "@/lib/intelligence/queries";
 import { collection, query, where, orderBy, getDocs, doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
+import { db, auth } from "@/lib/firebase/client";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -23,8 +23,22 @@ export const Route = createFileRoute("/_authenticated/admin")({
 function AdminDashboard() {
   const { profile } = useAuth();
   
-  // Minimal check for UI purposes - real apps should check on backend
-  const isAdmin = true; // Hardcoded for demo/MVP
+  const [isAdmin, setIsAdmin] = React.useState(false);
+  const [loadingAdmin, setLoadingAdmin] = React.useState(true);
+  
+  React.useEffect(() => {
+    const user = auth.currentUser;
+    if (user) {
+      user.getIdTokenResult()
+        .then((idTokenResult) => {
+          setIsAdmin(!!idTokenResult.claims.admin);
+          setLoadingAdmin(false);
+        })
+        .catch(() => setLoadingAdmin(false));
+    } else {
+      setLoadingAdmin(false);
+    }
+  }, []);
 
   const { data: graphData, isLoading: graphLoading } = useGraphData();
 
@@ -44,6 +58,14 @@ function AdminDashboard() {
     await updateDoc(reportRef, { status });
     refetch();
   };
+
+  if (loadingAdmin) {
+    return (
+      <main className="grain relative min-h-[100svh] bg-deep p-8 flex items-center justify-center">
+        <p className="text-muted-foreground">Checking authorization...</p>
+      </main>
+    );
+  }
 
   if (!isAdmin) {
     return (

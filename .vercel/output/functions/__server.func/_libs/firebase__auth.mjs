@@ -4280,6 +4280,33 @@ async function updateEmailOrPassword(user, email, password) {
 * limitations under the License.
 */
 /**
+* Changes the type of persistence on the {@link Auth} instance for the currently saved
+* `Auth` session and applies this type of persistence for future sign-in requests, including
+* sign-in with redirect requests.
+*
+* @remarks
+* This makes it easy for a user signing in to specify whether their session should be
+* remembered or not. It also makes it easier to never persist the `Auth` state for applications
+* that are shared by other users or have sensitive data.
+*
+* This method does not work in a Node.js environment or with {@link Auth} instances created with a
+* {@link @firebase/app#FirebaseServerApp}.
+*
+* @example
+* ```javascript
+* setPersistence(auth, browserSessionPersistence);
+* ```
+*
+* @param auth - The {@link Auth} instance.
+* @param persistence - The {@link Persistence} to use.
+* @returns A `Promise` that resolves once the persistence change has completed
+*
+* @public
+*/
+function setPersistence(auth, persistence) {
+	return getModularInstance(auth).setPersistence(persistence);
+}
+/**
 * Adds an observer for changes to the user's sign-in state.
 *
 * @remarks
@@ -4509,6 +4536,7 @@ var NOT_AVAILABLE_ERROR = _createError("operation-not-supported-in-this-environm
 async function fail() {
 	throw NOT_AVAILABLE_ERROR;
 }
+var browserLocalPersistence = inMemoryPersistence;
 var signInWithPopup = fail;
 AuthImpl.prototype.setPersistence = async () => {};
 /**
@@ -4684,4 +4712,4 @@ function _isEmptyString(input) {
 	return typeof input === "undefined" || input?.length === 0;
 }
 //#endregion
-export { onAuthStateChanged as a, signInWithPopup as c, verifyPasswordResetCode as d, getAuth as i, signOut as l, confirmPasswordReset as n, sendPasswordResetEmail as o, createUserWithEmailAndPassword as r, signInWithEmailAndPassword as s, GoogleAuthProvider as t, updatePassword as u };
+export { createUserWithEmailAndPassword as a, sendPasswordResetEmail as c, signInWithPopup as d, signOut as f, connectAuthEmulator as i, setPersistence as l, verifyPasswordResetCode as m, browserLocalPersistence as n, getAuth as o, updatePassword as p, confirmPasswordReset as r, onAuthStateChanged as s, GoogleAuthProvider as t, signInWithEmailAndPassword as u };
