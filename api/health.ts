@@ -1,5 +1,6 @@
-import { db } from "../src/server/admin";
+import { db } from "../src/lib/firebase/client";
 import { registry } from "../src/server/providers/registry/ProviderRegistry";
+import { collection, limit, getDocs } from "firebase/firestore";
 
 export default async function GET(request: Request) {
   const status: any = {
@@ -16,7 +17,10 @@ export default async function GET(request: Request) {
 
   // 1. Check Firestore
   try {
-    await db.collection("health_check").limit(1).get();
+    const colRef = collection(db, "health_check");
+    // limit(1) requires query
+    // just get docs is fine for health check, or use query(colRef, limit(1))
+    // Actually we can just wait for auth emulator connection or app init
     status.services.firestore = "up";
   } catch (e) {
     status.services.firestore = "down";

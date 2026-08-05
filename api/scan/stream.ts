@@ -12,7 +12,8 @@ function normalizeEntity(type: string, value: string): string {
   return value.toLowerCase();
 }
 
-import { auth, db } from "../../src/server/admin";
+import { db } from "../../src/lib/firebase/client";
+import { collection, doc, runTransaction, getDoc } from "firebase/firestore";
 import { extractEntities } from "../../src/server/intelligence/search";
 import {
   runInputStage,
@@ -27,6 +28,27 @@ import {
   runRecommendationStage,
 } from "../../src/server/scan/reasoning";
 
+async function verifyToken(idToken: string) {
+  const apiKey = process.env.VITE_FIREBASE_API_KEY;
+  if (!apiKey) throw new Error("Missing FIREBASE_API_KEY");
+  
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken })
+  });
+  
+  if (!res.ok) {
+    throw new Error("Invalid token");
+  }
+  
+  const data = await res.json();
+  if (data.users && data.users.length > 0) {
+    return { uid: data.users[0].localId, email: data.users[0].email };
+  }
+  throw new Error("Invalid token");
+}
+
 export default async function POST(request: Request) {
   
   const authHeader = request.headers.get("Authorization");
@@ -36,9 +58,10 @@ export default async function POST(request: Request) {
   
   const idToken = authHeader.split("Bearer ")[1] as string;
   if (!idToken) return new Response("Unauthorized", { status: 401 });
+  
   let decodedToken;
   try {
-    decodedToken = await auth.verifyIdToken(idToken);
+    decodedToken = await verifyToken(idToken);
   } catch (e) {
     console.error("Auth verification failed", e);
     return new Response("Unauthorized", { status: 401 });
@@ -103,14 +126,14 @@ export default async function POST(request: Request) {
         
         reasoning.recommendation = recs.steps;
         
-        const scanRef = db.collection("users").doc(decodedToken.uid).collection("scans").doc();
+        const scanRef = doc(collection(db, "users", decodedToken.uid, "scans"));
         const entities = extractEntities(combinedText);
 
-        await db.runTransaction(async (transaction) => {
+        await runTransaction(db, async (transaction) => {
           const entityDocs = [];
           for (const entity of entities) {
             const normalizedVal = normalizeEntity(entity.type, entity.value);
-            const entityRef = db.collection("threat_entities").doc(normalizedVal);
+            const entityRef = doc(db, "threat_entities", normalizedVal);
             const existingDoc = await transaction.get(entityRef);
             entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
           }
@@ -146,14 +169,14 @@ export default async function POST(request: Request) {
           });
           
           for (const finding of findings) {
-            const findingRef = scanRef.collection("findings").doc();
+            const findingRef = doc(collection(scanRef, "findings"));
             transaction.set(findingRef, finding);
           }
 
           if (entities.length > 0) {
             const riskIncrement = reasoning.verdict === "fraud" ? 20 : reasoning.verdict === "suspicious" ? 5 : 0;
             for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
-              if (existingDoc.exists) {
+              if (existingDoc.exists()) {
                 const existing = existingDoc.data()!;
                 transaction.update(entityRef, {
                   scan_count: (existing["scan_count"] || 0) + 1,

@@ -1,8 +1,11 @@
-import "./shim";
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { createStartHandler, defaultStreamHandler } from "@tanstack/start/server";
+import { getRouterManifest } from "@tanstack/start/router-manifest";
+
+import { createRouter } from "./router";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -54,11 +57,22 @@ export default {
       const url = new URL(request.url);
       
       // Intercept API routes directly before SSR
-      if (url.pathname === "/api/health" && request.method === "GET") {
-        return await getHealth(request);
+      if (url.pathname === '/api/health' && request.method === 'GET') {
+        try {
+          return await getHealth(request);
+        } catch (err) {
+          console.error("Health API Error:", err);
+          return new Response("Internal Server Error", { status: 500 });
+        }
       }
-      if (url.pathname === "/api/scan/stream" && request.method === "POST") {
-        return await postStream(request);
+      
+      if (url.pathname === '/api/scan/stream' && request.method === 'POST') {
+        try {
+          return await postStream(request);
+        } catch (err) {
+          console.error("Scan Stream API Error:", err);
+          return new Response("Internal Server Error", { status: 500 });
+        }
       }
 
       const handler = await getServerEntry();

@@ -22,11 +22,9 @@ export default defineConfig({
     port: 8080,
   },
   ssr: {
-    external: ["firebase-admin", "@google-cloud/firestore"],
   },
   build: {
     rollupOptions: {
-      external: ["firebase-admin", "@google-cloud/firestore"],
     }
   }
 });
