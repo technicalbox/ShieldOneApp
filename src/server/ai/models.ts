@@ -5,15 +5,13 @@
  */
 export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
   // Reasoning requires high intelligence, fallback to older pro or top flash
-  "gemini-2.5-pro": [
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
+  "gemini-1.5-pro": [
     "gemini-1.5-pro",
+    "gemini-2.0-flash",
+    "gemini-1.5-flash",
   ],
   // OCR/Fast tasks can use any flash model
-  "gemini-2.5-flash": [
-    "gemini-2.5-flash",
+  "gemini-2.0-flash": [
     "gemini-2.0-flash",
     "gemini-1.5-flash",
   ],
