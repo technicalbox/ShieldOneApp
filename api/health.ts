@@ -1,7 +1,7 @@
 import { db } from "../src/server/admin";
 import { registry } from "../src/server/providers/registry/ProviderRegistry";
 
-export default async function handler(req: any, res: any) {
+export default async function GET(request: Request) {
   const status: any = {
     status: "ok",
     version: "1.0.0",
@@ -14,6 +14,7 @@ export default async function handler(req: any, res: any) {
     }
   };
 
+  // 1. Check Firestore
   try {
     await db.collection("health_check").limit(1).get();
     status.services.firestore = "up";
@@ -22,6 +23,7 @@ export default async function handler(req: any, res: any) {
     status.status = "degraded";
   }
 
+  // 2. Providers availability
   try {
     const providerCount = registry.getProvidersFor("domain").length + registry.getProvidersFor("ip").length;
     status.services.providers = providerCount > 0 ? "up" : "down";
@@ -29,6 +31,7 @@ export default async function handler(req: any, res: any) {
     status.services.providers = "error";
   }
 
+  // 3. Gemini Key Check
   if (process.env["GEMINI_API_KEY"]) {
     status.services.gemini = "configured";
   } else {
@@ -37,5 +40,9 @@ export default async function handler(req: any, res: any) {
   }
 
   const statusCode = status.status === "ok" ? 200 : 503;
-  return res.status(statusCode).json(status);
+  
+  return new Response(JSON.stringify(status), {
+    status: statusCode,
+    headers: { "Content-Type": "application/json" }
+  });
 }

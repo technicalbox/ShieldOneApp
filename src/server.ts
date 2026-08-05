@@ -44,9 +44,22 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+import getHealth from "../api/health";
+import postStream from "../api/scan/stream";
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const url = new URL(request.url);
+      
+      // Intercept API routes directly before SSR
+      if (url.pathname === "/api/health" && request.method === "GET") {
+        return await getHealth(request);
+      }
+      if (url.pathname === "/api/scan/stream" && request.method === "POST") {
+        return await postStream(request);
+      }
+
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
