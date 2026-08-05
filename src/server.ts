@@ -49,8 +49,8 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-import getHealth from "../api/health";
-import postStream from "../api/scan/stream";
+import getHealth from "./api/health";
+import postStream from "./api/scan/stream";
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
