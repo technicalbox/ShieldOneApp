@@ -12,6 +12,7 @@ function normalizeEntity(type: string, value: string): string {
   return value.toLowerCase();
 }
 
+import { deduplicate, generateHash, withTimeout } from "../../server/ai";
 import { db } from "../../lib/firebase/server-client";
 import { collection, doc, runTransaction, getDoc } from "firebase/firestore/lite";
 import { extractEntities } from "../../server/intelligence/search";
@@ -112,13 +113,35 @@ export default async function POST(request: Request) {
         const [lang, indicators, community, enrichment] = await Promise.all([
           runStage("language", "Language", () => Promise.resolve(runLanguageStage({ text: combinedText })), (res: any) => `Detected ${res.name}`),
           runStage("indicators", "Threat indicators", () => Promise.resolve(runIndicatorStage({ text: combinedText, url: normalized.url })), (res: any) => `Found ${res.indicators.length} indicators`),
-          runStage("community", "Community match", () => runCommunityStage({ text: combinedText, url: normalized.url }), (res: any) => res.coverageNote),
-          runStage("enrichment", "External intelligence", () => runEnrichmentStage({ text: combinedText, url: normalized.url }), (res: any) => res.summaryNote)
+          runStage("community", "Community match", () => withTimeout(runCommunityStage({ text: combinedText, url: normalized.url }), 3000, { checked: false, matches: [], coverageNote: "Timeout" }), (res: any) => res.coverageNote),
+          runStage("enrichment", "External intelligence", () => withTimeout(runEnrichmentStage({ text: combinedText, url: normalized.url }), 4000, { performed: false, summaryNote: "Timeout" }), (res: any) => res.summaryNote)
         ]);
 
-        const reasoning = await runStage("reasoning", "AI reasoning", () =>
-          runReasoningStage({ normalized, ocr, language: lang, indicators, community, enrichment })
-        , () => "Reasoning complete");
+        // --- THE CONFIDENCE GATE ---
+        let reasoning: any;
+        const isKnownThreat = community.matches?.length > 0 || indicators.pressure >= 95;
+        const isSafe = indicators.pressure === 0 && !community.matches?.length && !enrichment.performed; // Overly simplistic safe check for demonstration
+        
+        if (isKnownThreat) {
+          // Bypass AI completely for known threats
+          reasoning = await runStage("reasoning", "AI reasoning (Bypassed)", () => Promise.resolve({
+            verdict: "fraud",
+            verdictLabel: "Known Threat",
+            confidence: 98,
+            summary: "This matches a known threat in our deterministic database or community intelligence. AI analysis was bypassed to deliver this result instantly.",
+            evidence: indicators.indicators.map(i => ({ quote: i.label, tactic: i.kind, explanation: "Matched known indicator", severity: i.severity, kind: "confirmed" })),
+            reasoning: [{ step: "Deterministic Match", detail: "Found in threat memory or community reports." }],
+            recommendation: ["Do not interact with this content.", "Block the sender immediately."],
+            limitations: ["AI reasoning was bypassed due to high deterministic confidence."],
+            model: "Deterministic Engine"
+          }), () => "Bypassed (High Confidence)");
+        } else {
+          // Needs AI. Use Deduplicator so concurrent identical requests share the same Gemini call.
+          const cacheKey = generateHash(combinedText + (normalized.url || ""));
+          reasoning = await runStage("reasoning", "AI reasoning", () =>
+            deduplicate(cacheKey, () => runReasoningStage({ normalized, ocr, language: lang, indicators, community, enrichment }))
+          , () => "Reasoning complete");
+        }
 
         const recs = await runStage("recommendation", "Recommendation", () =>
           Promise.resolve(runRecommendationStage({ reasoning }))

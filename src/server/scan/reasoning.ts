@@ -107,6 +107,8 @@ Confidence is your certainty in the verdict, 0-100. Being unsure is a correct an
 Reply with JSON only, matching this shape:
 {"verdict":"","verdictLabel":"","confidence":0,"summary":"","evidence":[{"quote":"","tactic":"","explanation":"","severity":"info|low|medium|high|critical","kind":"confirmed|suspicious|missing"}],"reasoning":[{"step":"","detail":""}],"recommendation":[""],"limitations":[""]}`;
 
+import { compressInputText, truncateForAi } from "../ai";
+
 export async function runReasoningStage(input: {
   normalized: NormalizedInput;
   ocr: OcrOutput;
@@ -122,6 +124,8 @@ export async function runReasoningStage(input: {
     .filter(Boolean)
     .join("\n\n");
 
+  const optimizedContent = truncateForAi(compressInputText(content));
+
   const detected =
     input.indicators.indicators.length > 0
       ? input.indicators.indicators
@@ -134,7 +138,7 @@ export async function runReasoningStage(input: {
 
   const userPrompt = `SUBMITTED CONTENT (${input.normalized.inputType}):
 """
-${content || "(no text)"}
+${optimizedContent || "(no text)"}
 """
 ${input.normalized.url ? `\nLINK UNDER REVIEW: ${input.normalized.url}` : ""}
 

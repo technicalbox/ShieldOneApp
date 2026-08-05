@@ -1,49 +1,50 @@
 # ShieldOne Architecture
 
-## System Overview
+## Philosophy: Local-First Intelligence
 
-ShieldOne is a full-stack digital security scanner built on a decoupled architecture. 
-It uses Vercel for fast, globally distributed frontend delivery, and Firebase (Google Cloud Platform) for secure backend orchestration, database, and authentication.
+ShieldOne is a **Local-First Intelligence** platform. 
 
-## 1. Frontend (Vercel + TanStack Start)
+Detection is performed using local knowledge, deterministic analysis, and threat intelligence *whenever possible*. AI is reserved for semantic reasoning, explanation, and resolving uncertainty—not as the primary detection mechanism.
 
-- **Framework**: React 19 + TanStack Start.
-- **Styling**: TailwindCSS v4 with Oklch color tokens.
-- **State**: Zustand (global state) + TanStack Query (server state).
-- **Hosting**: Vercel (Edge network).
-- **API Proxy**: TanStack Start API routes (e.g., `/api/scan/stream`) are used to proxy requests to Cloud Functions to bypass CORS and hide exact backend URLs.
+This simple principle ensures the architecture remains fast, cost-efficient, resilient, and highly scalable.
 
-## 2. Backend (Firebase Cloud Functions Gen 2)
+## The Intelligence Pyramid & Priority Order
 
-- **Orchestrator (`scanStream`)**: An HTTP Cloud Function that receives scan requests and streams Server-Sent Events (SSE) back to the client.
-- **Pipeline Stages**:
-  1. **Input**: Normalizes URLs and text.
-  2. **OCR**: If an image is provided, calls Gemini 1.5 Flash to extract text.
-  3. **Indicators**: Extracts raw indicators (IPs, URLs, emails) using regex.
-  4. **Community**: Queries Firestore for existing community reports.
-  5. **Enrichment**: Queries the `ProviderRegistry` for OSINT data.
-  6. **AI Reasoning**: Sends all collected context to Gemini 1.5 Pro to determine the final verdict.
-  7. **Recommendation**: Generates actionable next steps based on the reasoning.
+Every scan progresses through increasingly expensive stages. Each stage attempts to reach a confident verdict before escalating to the next.
 
-## 3. Database (Firestore)
+1. **Normalization & Compression**: Sanitize inputs to maximize cache hit rates and minimize tokens.
+2. **Duplicate Cache**: In-memory coalescing of concurrent identical requests.
+3. **Verified Threat Memory**: Have we confirmed this exact threat before via OSINT or community? If so, return immediately.
+4. **Community Intelligence**: Do we have verified reports from the community?
+5. **Deterministic Rule Engine**: RegEx, TLD heuristics, known bad patterns.
+6. **External Threat Intelligence Providers**: VirusTotal, AbuseIPDB, SafeBrowsing.
+7. **Gemini AI**: The final reasoning engine.
 
-- **Collections**:
-  - `users/{uid}/scans/{scanId}`: Stores private scan history.
-  - `threat_entities/{entity}`: Aggregated threat data for domains/IPs/URLs.
-  - `reports/{reportId}`: Community-submitted threat reports.
-  - `enrichment_cache/{provider_value}`: 24-hour cache for external API calls to save costs.
+Gemini is literally the top of the pyramid. It is invoked *only* when deterministic analysis and threat intelligence cannot produce a sufficiently confident verdict.
 
-## 4. Security & Authentication
+## Intelligence Orchestrator
 
-- **Auth**: Firebase Authentication (Client-side JWTs).
-- **App Check**: Enforced on all Cloud Functions using ReCaptchaV3.
-- **Rules**: Firestore Security Rules ensure users only read/write their own scans.
+The pipeline is governed by an **Intelligence Orchestrator**. Instead of hardcoding a sequential run of all stages, each stage is evaluated and returns a `StageVerdict`:
+```typescript
+interface StageVerdict {
+  confidence: number;
+  verdict: "safe" | "suspicious" | "fraud" | "unknown";
+  reasoning: string;
+  decision: "STOP" | "CONTINUE" | "ESCALATE";
+}
+```
+If a stage yields `STOP`, the pipeline short-circuits. `ESCALATE` immediately jumps to Gemini.
+Every decision made by ShieldOne must be explainable. The Orchestrator records *why* every stage was executed, skipped, or escalated, and this chain becomes part of the final Explainability Report.
 
-## 5. Third-Party Integrations
+## Two-Tier Threat Memory
 
-The `ProviderRegistry` manages concurrent fetch requests to external OSINT APIs. It uses `Promise.race` to enforce a 5-second timeout, ensuring no single provider can halt the scan pipeline.
+To prevent AI hallucinations or mass scans from polluting the database, memory is strictly segmented:
+1. **Verified Threat Memory (Trusted)**: Updated *only* via VirusTotal, SafeBrowsing, AbuseIPDB, verified Community Reports, or manual Admin validation. The Orchestrator trusts this first.
+2. **Observational Memory (Unverified)**: Stores scan counts, AI confidences, and general observations. Used as contextual signals, but never trusted as verified ground truth automatically.
 
-- VirusTotal (URLs, Domains, IPs)
-- Google Safe Browsing (URLs)
-- AbuseIPDB (IPs)
-- API Ninjas WHOIS (Domains)
+Reputation is scored dynamically across multiple dimensions (Provider, Community, Local, AI) and categorized by Verification Level (`verified`, `probable`, `suspected`, `unknown`).
+
+## Background Feedback Loop
+Scans never mutate trusted knowledge bases synchronously. Results are queued, validated, and processed in the background to update Observational Memory and Analytics without blocking the user response.
+
+> **Status**: Architecture frozen. Future iterations will focus strictly on testing, benchmarking, security, performance, and UI polish.

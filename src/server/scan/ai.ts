@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-
+import { geminiManager } from "../ai/gemini-manager";
 export type ChatContent =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string } };
@@ -24,56 +24,11 @@ export async function callGateway(options: {
   json?: boolean;
   maxTokens?: number;
 }): Promise<string> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new GatewayError(500, "GEMINI_API_KEY is missing.");
-
-  const ai = new GoogleGenAI({ apiKey: key });
-
-  const contents = options.messages.map((msg) => {
-    let parts = [];
-    if (typeof msg.content === "string") {
-      parts = [{ text: msg.content }];
-    } else {
-      parts = msg.content.map((part) => {
-        if (part.type === "text") return { text: part.text };
-        if (part.type === "image_url") {
-          // extract base64 from data:image/jpeg;base64,...
-          const match = part.image_url.url.match(/^data:(image\/\w+);base64,(.*)$/);
-          if (match) {
-            return {
-              inlineData: {
-                mimeType: match[1],
-                data: match[2],
-              },
-            };
-          }
-          throw new Error("Unsupported image format");
-        }
-        return { text: "" };
-      });
-    }
-    
-    // Google Gen AI uses "model" instead of "system"
-    return {
-      role: msg.role === "system" ? "model" : "user",
-      parts,
-    };
-  });
-
-  const response = await ai.models.generateContent({
+  return await geminiManager.generateContent(options.messages, {
     model: options.model,
-    contents,
-    config: {
-      maxOutputTokens: options.maxTokens ?? 2400,
-      responseMimeType: options.json ? "application/json" : "text/plain",
-    },
+    maxTokens: options.maxTokens,
+    json: options.json,
   });
-
-  if (!response.text) {
-    throw new GatewayError(500, "The analysis service returned an empty response.");
-  }
-
-  return response.text;
 }
 
 /** Models tolerate fenced JSON; strip it before parsing. */
