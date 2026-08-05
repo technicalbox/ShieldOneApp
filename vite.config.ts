@@ -12,6 +12,7 @@ export default defineConfig({
     tanstackStart({
       server: { entry: "server" }
     }),
+    nitro({ defaultPreset: "vercel" }),
     viteReact(),
   ],
   resolve: {
@@ -21,11 +22,4 @@ export default defineConfig({
     host: "::",
     port: 8080,
   },
-  ssr: {
-    external: ["firebase", "firebase/firestore", "firebase/firestore/lite", "firebase/auth", "firebase/app", "firebase/storage", "firebase/functions", "firebase/app-check"],
-  },
-  build: {
-    rollupOptions: {
-    }
-  }
 });
