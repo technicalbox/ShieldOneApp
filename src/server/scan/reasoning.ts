@@ -12,8 +12,8 @@ import type {
 import { SEVERITIES, VERDICTS, EVIDENCE_KINDS } from "./types";
 import { z } from "zod";
 
-export const OCR_MODEL = "gemini-2.0-flash";
-export const REASONING_MODEL = "gemini-2.0-flash";
+export const OCR_MODEL = "gemini-1.5-flash";
+export const REASONING_MODEL = "gemini-1.5-flash";
 
 /* ------------------------------------------------------------------ OCR -- */
 
@@ -188,17 +188,60 @@ Analyse this for the person who received it. Explain why, quote the exact words 
   let usedFallback = false;
   
   if (!parsedData) {
-    console.error("All AI reasoning retries failed. Returning deterministic fallback.");
-    const errorMsg = lastError?.message || "Missing GEMINI_API_KEY environment variable";
+    console.error("All AI reasoning retries failed. Calculating deterministic fallback from local indicators.");
+    const errorMsg = lastError?.message || "AI service rate limited";
+
+    let fallbackVerdict: "safe" | "suspicious" | "fraud" | "unknown" = "suspicious";
+    let fallbackLabel = "Suspicious Content (Deterministic)";
+    let fallbackConfidence = Math.min(90, Math.max(55, input.indicators.pressure));
+
+    if (input.indicators.indicators.length === 0) {
+      fallbackVerdict = "safe";
+      fallbackLabel = "No Known Indicators";
+      fallbackConfidence = 70;
+    } else if (input.indicators.pressure >= 20 || input.indicators.indicators.some(i => i.severity === "high" || i.severity === "critical")) {
+      fallbackVerdict = "fraud";
+      fallbackLabel = "High Risk Threat (Deterministic)";
+      fallbackConfidence = Math.min(95, 75 + input.indicators.pressure / 4);
+    }
+
+    const fallbackEvidence = input.indicators.indicators.map(i => ({
+      quote: i.matches[0] || i.label,
+      tactic: i.kind,
+      explanation: i.detail,
+      severity: i.severity,
+      kind: i.kind
+    }));
+
+    if (fallbackEvidence.length === 0) {
+      fallbackEvidence.push({
+        quote: "No specific phrases matched",
+        tactic: "heuristics",
+        explanation: "No known phishing patterns were matched in the deterministic rules.",
+        severity: "info" as any,
+        kind: "suspicious" as any
+      });
+    }
+
     data = {
-      verdict: "unknown",
-      verdictLabel: "API Key Missing / Analysis Failed",
-      confidence: 0,
-      summary: `AI reasoning could not complete: ${errorMsg}. Please ensure GEMINI_API_KEY or VITE_GEMINI_API_KEY is added to your .env file or Vercel Environment Variables.`,
-      evidence: [],
-      reasoning: [{ step: "Error", detail: `AI reasoning failed: ${errorMsg}` }],
-      recommendation: ["Add GEMINI_API_KEY to your environment variables.", "Try scanning again after configuring your API key."],
-      limitations: ["No valid GEMINI_API_KEY found."]
+      verdict: fallbackVerdict,
+      verdictLabel: fallbackLabel,
+      confidence: Math.round(fallbackConfidence),
+      summary: `Analyzed deterministically via ShieldOne Local Intelligence DB (${input.indicators.indicators.length} indicator(s) matched). Note: AI model was unavailable (${errorMsg}).`,
+      evidence: fallbackEvidence,
+      reasoning: [
+        { step: "Local Rule Engine", detail: `Matched ${input.indicators.indicators.length} pattern(s) in local threat database.` },
+        { step: "Deterministic Scoring", detail: `Assigned ${fallbackConfidence}% confidence based on indicator pressure score (${input.indicators.pressure}).` },
+        { step: "AI Status", detail: `AI reasoning was bypassed/failed: ${errorMsg}` }
+      ],
+      recommendation: [
+        "Do not click on unverified short links (e.g. bit.ly, tinyurl).",
+        "Verify the sender through an independent official channel.",
+        "Never enter credentials or OTPs on non-official websites."
+      ],
+      limitations: [
+        "Full generative AI explanation was unavailable; this verdict relies on deterministic rules."
+      ]
     } as any;
     usedFallback = true;
   } else {
