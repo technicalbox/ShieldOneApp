@@ -23,5 +23,10 @@ export default defineConfig({
   },
   ssr: {
     external: ["firebase-admin", "@google-cloud/firestore"],
+  },
+  build: {
+    rollupOptions: {
+      external: ["firebase-admin", "@google-cloud/firestore"],
+    }
   }
 });
