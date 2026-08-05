@@ -155,11 +155,20 @@ export class KeyPool {
       keys.push(process.env.GEMINI_API_KEY.trim());
     }
 
+    // Discover VITE_GEMINI_API_KEY
+    if (process.env.VITE_GEMINI_API_KEY) {
+      keys.push(process.env.VITE_GEMINI_API_KEY.trim());
+    }
+
     // Discover numbered keys (e.g. GEMINI_API_KEY_1)
     for (const [key, value] of Object.entries(process.env)) {
-      if (key.startsWith("GEMINI_API_KEY_") && value) {
+      if ((key.startsWith("GEMINI_API_KEY_") || key.startsWith("VITE_GEMINI_API_KEY_")) && value) {
         keys.push(value.trim());
       }
+    }
+
+    if (keys.length === 0) {
+      console.error("[KeyPool] Error: No GEMINI_API_KEY or VITE_GEMINI_API_KEY found in environment variables.");
     }
 
     return new KeyPool(keys);

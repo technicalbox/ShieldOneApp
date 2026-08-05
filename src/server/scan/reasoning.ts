@@ -189,16 +189,16 @@ Analyse this for the person who received it. Explain why, quote the exact words 
   
   if (!parsedData) {
     console.error("All AI reasoning retries failed. Returning deterministic fallback.");
-    // Return deterministic fallback if AI completely fails
+    const errorMsg = lastError?.message || "Missing GEMINI_API_KEY environment variable";
     data = {
-      verdict: "safe", // Default to safe if we can't prove otherwise
-      verdictLabel: "Analysis Failed",
+      verdict: "unknown",
+      verdictLabel: "API Key Missing / Analysis Failed",
       confidence: 0,
-      summary: "We were unable to complete the AI analysis due to a service interruption. Please try again later.",
+      summary: `AI reasoning could not complete: ${errorMsg}. Please ensure GEMINI_API_KEY or VITE_GEMINI_API_KEY is added to your .env file or Vercel Environment Variables.`,
       evidence: [],
-      reasoning: [{ step: "Error", detail: "AI reasoning failed to return a valid response after multiple attempts." }],
-      recommendation: ["Try scanning again later.", "Do not interact with the content if you are unsure."],
-      limitations: ["AI analysis failed."]
+      reasoning: [{ step: "Error", detail: `AI reasoning failed: ${errorMsg}` }],
+      recommendation: ["Add GEMINI_API_KEY to your environment variables.", "Try scanning again after configuring your API key."],
+      limitations: ["No valid GEMINI_API_KEY found."]
     } as any;
     usedFallback = true;
   } else {
