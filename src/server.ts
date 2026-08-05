@@ -47,18 +47,6 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
-      const url = new URL(request.url);
-      
-      // Intercept API routes here so they don't get bundled into the client via TanStack Router
-      if (url.pathname === "/api/health") {
-        const { GET } = await import("../api/health");
-        return GET(request);
-      }
-      if (url.pathname === "/api/scan/stream") {
-        const { POST } = await import("../api/scan/stream");
-        return POST(request);
-      }
-
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

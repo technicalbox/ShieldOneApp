@@ -12,7 +12,19 @@ export default defineConfig({
     tanstackStart({
       server: { entry: "server" }
     }),
-    nitro({ defaultPreset: "vercel" }),
+    nitro({
+      defaultPreset: "vercel",
+      handlers: [
+        {
+          route: '/api/health',
+          handler: './server/api/health.ts'
+        },
+        {
+          route: '/api/scan/stream',
+          handler: './server/api/scan/stream.ts'
+        }
+      ]
+    }),
     viteReact(),
   ],
   resolve: {
