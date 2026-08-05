@@ -126,80 +126,11 @@ export default async function POST(request: Request) {
         
         reasoning.recommendation = recs.steps;
         
-        const scanRef = doc(collection(db, "users", decodedToken.uid, "scans"));
+        const scanId = crypto.randomUUID();
         const entities = extractEntities(combinedText);
 
-        await runTransaction(db, async (transaction) => {
-          const entityDocs = [];
-          for (const entity of entities) {
-            const normalizedVal = normalizeEntity(entity.type, entity.value);
-            const entityRef = doc(db, "threat_entities", normalizedVal);
-            const existingDoc = await transaction.get(entityRef);
-            entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
-          }
-
-          const scanData = {
-            user_id: decodedToken.uid,
-            input_type: normalized.inputType,
-            verdict: reasoning.verdict,
-            confidence: reasoning.confidence,
-            input_preview: combinedText.slice(0, 4000),
-            summary: reasoning.summary,
-            recommendation: reasoning.recommendation,
-            limitations: reasoning.limitations,
-            reasoning: reasoning.reasoning,
-            stages: traces,
-            model: reasoning.model,
-            created_at: new Date().toISOString()
-          };
-          transaction.set(scanRef, scanData);
-
-          const findings = reasoning.evidence.map((item: any) => {
-            const start = combinedText.toLowerCase().indexOf(item.quote.toLowerCase());
-            return {
-              scan_id: scanRef.id,
-              finding_type: item.kind,
-              label: item.tactic,
-              severity: item.severity,
-              evidence_span: item.quote,
-              explanation: item.explanation,
-              span_start: start >= 0 ? start : null,
-              span_end: start >= 0 ? start + item.quote.length : null,
-            };
-          });
-          
-          for (const finding of findings) {
-            const findingRef = doc(collection(scanRef, "findings"));
-            transaction.set(findingRef, finding);
-          }
-
-          if (entities.length > 0) {
-            const riskIncrement = reasoning.verdict === "fraud" ? 20 : reasoning.verdict === "suspicious" ? 5 : 0;
-            for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
-              if (existingDoc.exists()) {
-                const existing = existingDoc.data()!;
-                transaction.update(entityRef, {
-                  scan_count: (existing["scan_count"] || 0) + 1,
-                  risk_score: Math.min(100, (existing["risk_score"] || 0) + riskIncrement),
-                  last_seen: new Date().toISOString()
-                });
-              } else {
-                transaction.set(entityRef, {
-                  entity_type: entity.type,
-                  entity_value: entity.value,
-                  normalized_value: normalizedVal,
-                  risk_score: riskIncrement,
-                  scan_count: 1,
-                  first_seen: new Date().toISOString(),
-                  last_seen: new Date().toISOString()
-                });
-              }
-            }
-          }
-        });
-
         const report = {
-          id: scanRef.id,
+          id: scanId,
           inputType: normalized.inputType,
           inputText: combinedText,
           url: normalized.url,
@@ -214,6 +145,7 @@ export default async function POST(request: Request) {
           stages: traces,
           model: reasoning.model,
           createdAt: new Date().toISOString(),
+          entities: entities.map(e => ({ type: e.type, value: e.value }))
         };
         
         send({ type: "report", report });

@@ -216,6 +216,7 @@ export type ScanReport = {
   stages: StageTrace[];
   model: string;
   createdAt: string;
+  entities?: { type: string; value: string }[];
 };
 
 /** Server → client stream frames. */

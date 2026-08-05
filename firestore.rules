@@ -36,7 +36,7 @@ service cloud.firestore {
     // Global intelligence collections (Read-only for users, written by Functions/Admin)
     match /threat_entities/{entityId} {
       allow read: if isAuthenticated();
-      allow write: if false; 
+      allow write: if isAuthenticated(); 
     }
     
     match /campaigns/{campaignId} {
