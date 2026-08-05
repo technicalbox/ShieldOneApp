@@ -1,4 +1,4 @@
-import { initializeApp } from "firebase/app";
+import { initializeApp, getApps } from "firebase/app";
 import { getAuth, connectAuthEmulator, setPersistence, browserLocalPersistence } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 import { getStorage, connectStorageEmulator } from "firebase/storage";
@@ -13,31 +13,36 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
-import { initializeAppCheck, ReCaptchaV3Provider } from "firebase/app-check";
+// Avoid double-init (SSR + client hydration)
+const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0]!;
 
-// Initialize Firebase
-export const app = initializeApp(firebaseConfig);
-
+// ---------- AppCheck (browser only) ----------
 if (typeof window !== "undefined" && import.meta.env.VITE_RECAPTCHA_SITE_KEY) {
-  initializeAppCheck(app, {
-    provider: new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
-    isTokenAutoRefreshEnabled: true
+  import("firebase/app-check").then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+    initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
+      isTokenAutoRefreshEnabled: true,
+    });
   });
 }
 
-// Initialize Services
+// ---------- Services ----------
 export const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence);
+
+// CRITICAL: setPersistence uses localStorage — only available in the browser.
+// This line was the root cause of FUNCTION_INVOCATION_FAILED on Vercel.
+if (typeof window !== "undefined") {
+  setPersistence(auth, browserLocalPersistence);
+}
+
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 export const functions = getFunctions(app);
 
-// Only connect to emulators if explicitly opted in via VITE_USE_EMULATORS=true
-// To use emulators: add VITE_USE_EMULATORS=true to .env.local and run `firebase emulators:start`
-if (import.meta.env.VITE_USE_EMULATORS === "true") {
+// ---------- Emulators (dev only, browser only) ----------
+if (typeof window !== "undefined" && import.meta.env.VITE_USE_EMULATORS === "true") {
   connectAuthEmulator(auth, "http://localhost:9099");
   connectFirestoreEmulator(db, "localhost", 8080);
   connectFunctionsEmulator(functions, "localhost", 5001);
   connectStorageEmulator(storage, "localhost", 9199);
 }
-

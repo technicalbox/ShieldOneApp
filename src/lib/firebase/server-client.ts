@@ -11,7 +11,7 @@ import { initializeApp, getApps } from "firebase/app";
 import {
   getFirestore,
   connectFirestoreEmulator,
-} from "firebase/firestore";
+} from "firebase/firestore/lite";
 
 function env(key: string): string {
   // Vite injects VITE_* at build time via import.meta.env,

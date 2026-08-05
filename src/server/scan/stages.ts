@@ -214,7 +214,7 @@ import { registry } from "../providers/registry/ProviderRegistry";
 import type { ThreatResult } from "../providers/base/ThreatProvider";
 import { db } from "../../lib/firebase/server-client";
 
-import { collection, query, where, limit, getDocs } from "firebase/firestore";
+import { collection, query, where, limit, getDocs } from "firebase/firestore/lite";
 
 export async function runCommunityStage(input: { text: string; url: string | null }): Promise<CommunityOutput> {
   const haystack = [input.text, input.url ?? ""].filter(Boolean).join("\n");

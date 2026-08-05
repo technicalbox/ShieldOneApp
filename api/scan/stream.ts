@@ -13,7 +13,7 @@ function normalizeEntity(type: string, value: string): string {
 }
 
 import { db } from "../../src/lib/firebase/server-client";
-import { collection, doc, runTransaction, getDoc } from "firebase/firestore";
+import { collection, doc, runTransaction, getDoc } from "firebase/firestore/lite";
 import { extractEntities } from "../../src/server/intelligence/search";
 import {
   runInputStage,

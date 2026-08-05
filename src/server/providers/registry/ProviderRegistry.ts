@@ -5,7 +5,7 @@ import { AbuseIPDBProvider } from "../abuseipdb/AbuseIPDBProvider";
 import { SafeBrowsingProvider } from "../google/SafeBrowsingProvider";
 import { WhoisProvider } from "../whois/WhoisProvider";
 import { db } from "../../../lib/firebase/server-client";
-import { doc, collection, getDoc, setDoc } from "firebase/firestore";
+import { doc, collection, getDoc, setDoc } from "firebase/firestore/lite";
 
 class ProviderRegistry {
   private providers: ThreatProvider[] = [];
