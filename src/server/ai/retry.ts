@@ -7,8 +7,11 @@ export function isRetryableAiError(error: any): boolean {
   // 429 = Rate limit or Quota exceeded
   if (status === 429) return true;
   
+  // 404 = Model not found / unavailable on this API key (trigger fallback model!)
+  if (status === 404 || msg.includes("not found") || msg.includes("not_found")) return true;
+  
   // 5xx = Server errors
-  if (status >= 500 && status < 600) return true;
+  if (typeof status === "number" && status >= 500 && status < 600) return true;
   
   // Network/Connection errors (e.g. fetch failed)
   if (!status && (msg.includes("fetch failed") || msg.includes("network") || msg.includes("econnreset"))) {
