@@ -6,7 +6,7 @@ import fs from "fs";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DB_PATH = path.join(__dirname, "data", "local.db");
+const DB_PATH = path.join(__dirname, "local.db");
 
 // Singleton connection
 let db: Database.Database | null = null;

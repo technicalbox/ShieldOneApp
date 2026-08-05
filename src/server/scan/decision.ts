@@ -108,18 +108,10 @@ export function runDecisionEngineStage(
   }
   
   // 4. Safe Default
-  if (indicators.pressure === 0 && (!enrichment.performed || Object.keys(enrichment.results).length === 0)) {
-    reasoning.push({ step: "Heuristics", detail: "No suspicious language, links, or patterns detected." });
-    return {
-      shouldContinue: false, // Too simple to bother Gemini
-      verdict: "safe",
-      verdictLabel: "Safe",
-      confidence: 90,
-      reasoning,
-      evidence,
-      summary: "No known threat indicators or suspicious language found. However, always exercise normal caution."
-    };
-  }
+  // We removed the simplistic safe check here because if there are 0 indicators,
+  // it is actually highly ambiguous and Gemini should evaluate it for subtle phishing
+  // semantics that keyword engines miss.
+
 
   // Ambiguous case -> Needs Gemini
   return { shouldContinue: true };
