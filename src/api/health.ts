@@ -1,5 +1,5 @@
-import { db } from "../src/lib/firebase/server-client";
-import { registry } from "../src/server/providers/registry/ProviderRegistry";
+import { db } from "../lib/firebase/server-client";
+import { registry } from "../server/providers/registry/ProviderRegistry";
 import { collection, limit, getDocs } from "firebase/firestore/lite";
 
 export default async function GET(request: Request) {

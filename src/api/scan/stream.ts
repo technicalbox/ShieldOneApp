@@ -3,7 +3,7 @@ import type {
   ScanStreamEvent,
   StageTrace,
   StageId,
-} from "../../src/server/scan/types";
+} from "../../server/scan/types";
 
 function normalizeEntity(type: string, value: string): string {
   if (type === "url" || type === "domain") {
@@ -12,21 +12,21 @@ function normalizeEntity(type: string, value: string): string {
   return value.toLowerCase();
 }
 
-import { db } from "../../src/lib/firebase/server-client";
+import { db } from "../../lib/firebase/server-client";
 import { collection, doc, runTransaction, getDoc } from "firebase/firestore/lite";
-import { extractEntities } from "../../src/server/intelligence/search";
+import { extractEntities } from "../../server/intelligence/search";
 import {
   runInputStage,
   runLanguageStage,
   runIndicatorStage,
   runCommunityStage,
   runEnrichmentStage,
-} from "../../src/server/scan/stages";
+} from "../../server/scan/stages";
 import {
   runOcrStage,
   runReasoningStage,
   runRecommendationStage,
-} from "../../src/server/scan/reasoning";
+} from "../../server/scan/reasoning";
 
 async function verifyToken(idToken: string) {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
