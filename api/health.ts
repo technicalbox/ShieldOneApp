@@ -1,7 +1,7 @@
 import { db } from "../src/server/admin";
 import { registry } from "../src/server/providers/registry/ProviderRegistry";
 
-export async function GET(request: Request) {
+export default async function GET(request: Request) {
   const status: any = {
     status: "ok",
     version: "1.0.0",

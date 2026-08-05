@@ -27,7 +27,7 @@ import {
   runRecommendationStage,
 } from "../../src/server/scan/reasoning";
 
-export async function POST(request: Request) {
+export default async function POST(request: Request) {
   
   const authHeader = request.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {

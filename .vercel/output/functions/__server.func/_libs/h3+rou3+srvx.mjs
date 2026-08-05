@@ -1,4 +1,6 @@
+import "node:http";
 import { PassThrough, Readable } from "node:stream";
+import "node:https";
 //#region node_modules/h3/node_modules/rou3/dist/index.mjs
 var NullProtoObj = /* @__PURE__ */ (() => {
 	const e = function() {};
@@ -764,5 +766,6 @@ function routeHandler(route) {
 }
 String.raw`(?:^|/)(?:\.|%(?:25)*2e){1,2}(?:/|$)`;
 String.raw`%(?:25)*(?:2f|5c)`;
+var defineEventHandler = defineHandler;
 //#endregion
-export { toRequest as i, HTTPError as n, defineLazyEventHandler as r, H3Core as t };
+export { toEventHandler as a, defineLazyEventHandler as i, HTTPError as n, toRequest as o, defineEventHandler as r, H3Core as t };

@@ -1,8 +1,8 @@
 import { o as __toESM } from "../_runtime.mjs";
+import { f as doc, n as getDoc, p as getFirestore } from "../_libs/@firebase/firestore+[...].mjs";
 import { o as initializeApp } from "../_libs/@firebase/app+[...].mjs";
 import { a as getAuth, c as setPersistence, d as signOut, n as browserLocalPersistence, o as onAuthStateChanged } from "../_libs/firebase__auth.mjs";
 import "../_libs/firebase.mjs";
-import { f as doc, n as getDoc, p as getFirestore } from "../_libs/@firebase/firestore+[...].mjs";
 import { n as getStorage } from "../_libs/firebase__storage.mjs";
 import { t as getFunctions } from "../_libs/firebase__functions.mjs";
 import { n as require_react } from "../_libs/@radix-ui/react-compose-refs+[...].mjs";

@@ -1,5 +1,5 @@
-import "../_libs/firebase.mjs";
 import { d as collection, f as doc, n as getDoc, r as getDocs } from "../_libs/@firebase/firestore+[...].mjs";
+import "../_libs/firebase.mjs";
 import { h as Link } from "../_libs/@tanstack/react-router+[...].mjs";
 import { y as require_jsx_runtime } from "../_libs/@react-three/drei+[...].mjs";
 import { n as useQuery } from "../_libs/tanstack__react-query.mjs";

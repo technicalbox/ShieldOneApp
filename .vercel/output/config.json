@@ -16,6 +16,14 @@
       "handle": "filesystem"
     },
     {
+      "src": "/api/scan/stream",
+      "dest": "/api/scan/stream"
+    },
+    {
+      "src": "/api/health",
+      "dest": "/api/health"
+    },
+    {
       "src": "/(.*)",
       "dest": "/__server"
     }

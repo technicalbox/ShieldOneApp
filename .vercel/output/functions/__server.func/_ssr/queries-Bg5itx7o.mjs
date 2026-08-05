@@ -1,5 +1,5 @@
-import "../_libs/firebase.mjs";
 import { a as orderBy, d as collection, f as doc, i as limit, o as query, r as getDocs, u as writeBatch } from "../_libs/@firebase/firestore+[...].mjs";
+import "../_libs/firebase.mjs";
 import { i as useQueryClient, n as useQuery, t as useMutation } from "../_libs/tanstack__react-query.mjs";
 import { c as useAuth, u as db } from "./router-DUp5wjE5.mjs";
 //#region node_modules/.nitro/vite/services/ssr/assets/queries-Bg5itx7o.js

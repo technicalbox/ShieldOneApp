@@ -1,6 +1,6 @@
+import "./@firebase/firestore+[...].mjs";
 import { s as registerVersion } from "./@firebase/app+[...].mjs";
 import "./firebase__auth.mjs";
-import "./@firebase/firestore+[...].mjs";
 import "./firebase__storage.mjs";
 import "./firebase__functions.mjs";
 import "./firebase__app-check.mjs";
