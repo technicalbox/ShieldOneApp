@@ -1,0 +1,22 @@
+[
+  { "keyword": "urgent", "weight": 8, "category": "urgency", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "urgently", "weight": 8, "category": "urgency", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "immediately", "weight": 10, "category": "urgency", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "act now", "weight": 12, "category": "urgency", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "right now", "weight": 8, "category": "urgency", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "asap", "weight": 8, "category": "urgency", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "last warning", "weight": 14, "category": "urgency", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "final notice", "weight": 14, "category": "urgency", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "expires today", "weight": 12, "category": "urgency", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "expires soon", "weight": 10, "category": "urgency", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "suspended", "weight": 14, "category": "urgency", "severity": "high", "language": "en", "source": "guardian_ai" },
+  { "keyword": "action required", "weight": 12, "category": "urgency", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "verify your account", "weight": 18, "category": "urgency", "severity": "high", "language": "en", "source": "guardian_ai" },
+  { "keyword": "limited time", "weight": 10, "category": "urgency", "severity": "medium", "language": "en", "source": "osint" },
+  { "keyword": "respond within", "weight": 10, "category": "urgency", "severity": "medium", "language": "en", "source": "osint" },
+  { "keyword": "jaldi karo", "weight": 10, "category": "urgency", "severity": "medium", "language": "hi", "source": "shieldone" },
+  { "keyword": "turant", "weight": 10, "category": "urgency", "severity": "medium", "language": "hi", "source": "shieldone" },
+  { "keyword": "abhi karo", "weight": 10, "category": "urgency", "severity": "medium", "language": "hi", "source": "shieldone" },
+  { "keyword": "aakhri mauka", "weight": 14, "category": "urgency", "severity": "high", "language": "hi", "source": "shieldone" },
+  { "keyword": "fauran", "weight": 10, "category": "urgency", "severity": "medium", "language": "hi", "source": "shieldone" }
+]

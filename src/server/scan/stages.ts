@@ -161,6 +161,8 @@ const RULES: Rule[] = [
 const SUSPICIOUS_TLDS =
   /\.(?:zip|mov|top|xyz|click|country|gq|cf|tk|ml|rest|quest|cam|lol)(?:[/:?#]|$)/i;
 
+import { findKeywordsInText, checkSuspiciousTld } from "../intelligence/db";
+
 export function runIndicatorStage(input: { text: string; url: string | null }): IndicatorOutput {
   const haystack = [input.text, input.url ?? ""].filter(Boolean).join("\n");
   const indicators: Indicator[] = [];
@@ -178,16 +180,69 @@ export function runIndicatorStage(input: { text: string; url: string | null }): 
     });
   }
 
-  if (input.url) {
-    if (SUSPICIOUS_TLDS.test(input.url)) {
+  // --- Local Intelligence DB: Keywords ---
+  try {
+    const dbKeywords = findKeywordsInText(haystack);
+    // Group matches by category
+    const grouped = dbKeywords.reduce((acc, kw) => {
+      if (!acc[kw.category]) acc[kw.category] = { severity: kw.severity, matches: [] };
+      acc[kw.category].matches.push(kw.keyword);
+      // Elevate severity if a higher severity keyword in this category is found
+      if (SEVERITY_WEIGHT[kw.severity as Severity] > SEVERITY_WEIGHT[acc[kw.category].severity as Severity]) {
+        acc[kw.category].severity = kw.severity;
+      }
+      return acc;
+    }, {} as Record<string, { severity: string; matches: string[] }>);
+
+    for (const [category, data] of Object.entries(grouped)) {
       indicators.push({
-        id: "tld",
-        label: "High-abuse domain ending",
-        kind: "confirmed",
-        severity: "medium",
-        detail: "This domain ending is heavily used for throwaway phishing sites.",
-        matches: [input.url],
+        id: `db-kw-${category}`,
+        label: `Threat Intelligence: ${category.replace("_", " ")}`,
+        kind: "suspicious",
+        severity: data.severity as Severity,
+        detail: `The text contains language matching known ${category} patterns in the ShieldOne threat intelligence database.`,
+        matches: data.matches.slice(0, 6),
       });
+    }
+  } catch (err) {
+    console.error("Local Intelligence DB Keyword check failed:", err);
+  }
+
+  if (input.url) {
+    // --- Local Intelligence DB: TLDs ---
+    try {
+      const urlObj = new URL(input.url.startsWith("http") ? input.url : `https://${input.url}`);
+      const parts = urlObj.hostname.split(".");
+      if (parts.length >= 2) {
+        const tld = "." + parts[parts.length - 1];
+        const dbTld = checkSuspiciousTld(tld);
+        if (dbTld) {
+          indicators.push({
+            id: "db-tld",
+            label: "High-risk domain extension",
+            kind: "confirmed",
+            severity: dbTld.severity as Severity,
+            detail: dbTld.notes || "This domain ending is frequently used for malicious sites.",
+            matches: [input.url],
+          });
+        }
+      }
+    } catch (err) {
+      // URL parsing might fail
+    }
+
+    if (SUSPICIOUS_TLDS.test(input.url)) {
+      // Avoid duplicate if DB caught it, but left in as fallback
+      if (!indicators.some(i => i.id === "db-tld")) {
+        indicators.push({
+          id: "tld",
+          label: "High-abuse domain ending",
+          kind: "confirmed",
+          severity: "medium",
+          detail: "This domain ending is heavily used for throwaway phishing sites.",
+          matches: [input.url],
+        });
+      }
     }
     if (/[а-яА-Я]|xn--/.test(input.url)) {
       indicators.push({
@@ -199,6 +254,31 @@ export function runIndicatorStage(input: { text: string; url: string | null }): 
         matches: [input.url],
       });
     }
+    // Imported from Guardian AI (url.py L36-39)
+    if (input.url.length > 100) {
+      indicators.push({
+        id: "long-url",
+        label: "Excessively long URL",
+        kind: "suspicious",
+        severity: "low",
+        detail: "URLs over 100 characters are often used to hide the true destination in phishing attacks.",
+        matches: [input.url.substring(0, 60) + "…"],
+      });
+    }
+    // Imported from Guardian AI (url.py L41-45)
+    try {
+      const domainPart = input.url.replace(/^https?:\/\//, "").split("/")[0];
+      if (domainPart.split(".").length > 4) {
+        indicators.push({
+          id: "excessive-subdomains",
+          label: "Excessive subdomains",
+          kind: "suspicious",
+          severity: "medium",
+          detail: "Multiple subdomains (e.g. login.paypal.com.secure-update.net) are a common phishing tactic.",
+          matches: [domainPart],
+        });
+      }
+    } catch {}
   }
 
   const pressure = Math.min(
@@ -290,13 +370,24 @@ export async function runEnrichmentStage(input: { text: string; url: string | nu
   const results: Record<string, Record<string, ThreatResult>> = {};
   let totalProviders = 0;
 
-  for (const entity of entities) {
-    if (entity.type === "url" || entity.type === "domain" || entity.type === "ip") {
-      const enrichmentData = await registry.enrichEntity(entity.type, entity.value);
-      if (Object.keys(enrichmentData).length > 0) {
-        results[entity.value] = enrichmentData;
-        totalProviders += Object.keys(enrichmentData).length;
+  const enrichmentPromises = entities
+    .filter(e => e.type === "url" || e.type === "domain" || e.type === "ip")
+    .map(async (entity) => {
+      try {
+        const enrichmentData = await registry.enrichEntity(entity.type, entity.value);
+        return { entity: entity.value, data: enrichmentData };
+      } catch (err) {
+        console.error(`Enrichment failed for ${entity.value}:`, err);
+        return { entity: entity.value, data: {} };
       }
+    });
+
+  const settled = await Promise.allSettled(enrichmentPromises);
+  
+  for (const outcome of settled) {
+    if (outcome.status === "fulfilled" && Object.keys(outcome.value.data).length > 0) {
+      results[outcome.value.entity] = outcome.value.data;
+      totalProviders += Object.keys(outcome.value.data).length;
     }
   }
 

@@ -23,11 +23,10 @@ import {
   runCommunityStage,
   runEnrichmentStage,
 } from "../../server/scan/stages";
-import {
-  runOcrStage,
-  runReasoningStage,
-  runRecommendationStage,
-} from "../../server/scan/reasoning";
+import { runOcrStage, runReasoningStage, runRecommendationStage } from "../../server/scan/reasoning";
+import { checkScanCache, saveScanCache } from "../../server/scan/cache";
+import { runDecisionEngineStage } from "../../server/scan/decision";
+import { queueThreatMemoryUpdate } from "../../server/scan/memory";
 
 async function verifyToken(idToken: string) {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
@@ -84,6 +83,16 @@ export default async function POST(request: Request) {
           url: body.url,
           imageDataUrl: body.imageDataUrl
         };
+        
+        // 1. Persistent Deduplication Cache
+        const cacheHash = generateHash((requestPayload.text || "") + (requestPayload.url || "") + (requestPayload.imageDataUrl || ""));
+        const cachedReport = await checkScanCache(cacheHash);
+        
+        if (cachedReport) {
+          send({ type: "report", report: cachedReport });
+          controller.close();
+          return;
+        }
 
         const traces: StageTrace[] = [];
         const runStage = async <T,>(
@@ -117,27 +126,26 @@ export default async function POST(request: Request) {
           runStage("enrichment", "External intelligence", () => withTimeout(runEnrichmentStage({ text: combinedText, url: normalized.url }), 4000, { performed: false, summaryNote: "Timeout" }), (res: any) => res.summaryNote)
         ]);
 
-        // --- THE CONFIDENCE GATE ---
+        // --- DECISION ENGINE ---
+        const decision = runDecisionEngineStage(indicators, community, enrichment);
         let reasoning: any;
-        const isKnownThreat = community.matches?.length > 0 || indicators.pressure >= 95;
-        const isSafe = indicators.pressure === 0 && !community.matches?.length && !enrichment.performed; // Overly simplistic safe check for demonstration
         
-        if (isKnownThreat) {
-          // Bypass AI completely for known threats
+        if (!decision.shouldContinue) {
+          // Bypass AI completely based on Decision Engine evidence
           reasoning = await runStage("reasoning", "AI reasoning (Bypassed)", () => Promise.resolve({
-            verdict: "fraud",
-            verdictLabel: "Known Threat",
-            confidence: 98,
-            summary: "This matches a known threat in our deterministic database or community intelligence. AI analysis was bypassed to deliver this result instantly.",
-            evidence: indicators.indicators.map(i => ({ quote: i.label, tactic: i.kind, explanation: "Matched known indicator", severity: i.severity, kind: "confirmed" })),
-            reasoning: [{ step: "Deterministic Match", detail: "Found in threat memory or community reports." }],
-            recommendation: ["Do not interact with this content.", "Block the sender immediately."],
+            verdict: decision.verdict || "safe",
+            verdictLabel: decision.verdictLabel || "Deterministic Match",
+            confidence: decision.confidence || 95,
+            summary: decision.summary || "Deterministic match found.",
+            evidence: decision.evidence || [],
+            reasoning: decision.reasoning || [],
+            recommendation: ["Review the evidence provided."],
             limitations: ["AI reasoning was bypassed due to high deterministic confidence."],
-            model: "Deterministic Engine"
+            model: "Decision Engine"
           }), () => "Bypassed (High Confidence)");
         } else {
           // Needs AI. Use Deduplicator so concurrent identical requests share the same Gemini call.
-          const cacheKey = generateHash(combinedText + (normalized.url || ""));
+          const cacheKey = generateHash("mem_" + combinedText + (normalized.url || ""));
           reasoning = await runStage("reasoning", "AI reasoning", () =>
             deduplicate(cacheKey, () => runReasoningStage({ normalized, ocr, language: lang, indicators, community, enrichment }))
           , () => "Reasoning complete");
@@ -172,6 +180,10 @@ export default async function POST(request: Request) {
         };
         
         send({ type: "report", report });
+        
+        // Background tasks (fire and forget)
+        saveScanCache(cacheHash, report).catch(() => {});
+        queueThreatMemoryUpdate(report).catch(() => {});
       } catch (error: any) {
         console.error("Scan pipeline error:", error);
         send({ type: "error", message: error?.message || "The scan could not be completed." });

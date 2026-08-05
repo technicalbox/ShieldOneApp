@@ -152,22 +152,59 @@ External Intelligence (Enrichment): ${input.enrichment.performed ? JSON.stringif
 
 Analyse this for the person who received it. Explain why, quote the exact words that carry each tactic, and be explicit about what you cannot know.`;
 
-  const raw = await callGateway({
-    model: REASONING_MODEL,
-    json: true,
-    maxTokens: 2600,
-    messages: [
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: userPrompt },
-    ],
-  });
+  const maxRetries = 2;
+  const models = [REASONING_MODEL, "gemini-1.5-flash"];
+  let parsedData: any = null;
+  let lastError: any = null;
 
-  const parsed = reasoningSchema.safeParse(parseJsonLoose(raw));
-  if (!parsed.success) {
-    throw new Error("The analysis came back in an unexpected shape. Please try again.");
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const modelToUse = models[Math.min(attempt, models.length - 1)];
+    try {
+      const raw = await callGateway({
+        model: modelToUse,
+        json: true,
+        maxTokens: 2600,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: userPrompt },
+        ],
+      });
+
+      const parsed = reasoningSchema.safeParse(parseJsonLoose(raw));
+      if (parsed.success) {
+        parsedData = parsed.data;
+        break; // Success!
+      } else {
+        lastError = parsed.error;
+        console.warn(`Zod validation failed on attempt ${attempt} with model ${modelToUse}:`, parsed.error.message);
+      }
+    } catch (err) {
+      lastError = err;
+      console.warn(`Gateway call failed on attempt ${attempt} with model ${modelToUse}:`, err);
+    }
   }
 
-  const data = parsed.data;
+  let data;
+  let usedFallback = false;
+  
+  if (!parsedData) {
+    console.error("All AI reasoning retries failed. Returning deterministic fallback.");
+    // Return deterministic fallback if AI completely fails
+    data = {
+      verdict: "safe", // Default to safe if we can't prove otherwise
+      verdictLabel: "Analysis Failed",
+      confidence: 0,
+      summary: "We were unable to complete the AI analysis due to a service interruption. Please try again later.",
+      evidence: [],
+      reasoning: [{ step: "Error", detail: "AI reasoning failed to return a valid response after multiple attempts." }],
+      recommendation: ["Try scanning again later.", "Do not interact with the content if you are unsure."],
+      limitations: ["AI analysis failed."]
+    } as any;
+    usedFallback = true;
+  } else {
+    data = parsedData;
+  }
+
   const limitations =
     data.limitations.length > 0
       ? data.limitations
@@ -178,15 +215,9 @@ Analyse this for the person who received it. Explain why, quote the exact words 
   }
 
   return {
-    verdict: data.verdict,
-    verdictLabel: data.verdictLabel,
-    confidence: Math.round(data.confidence),
-    summary: data.summary,
-    evidence: data.evidence,
-    reasoning: data.reasoning,
-    recommendation: data.recommendation,
-    limitations: limitations.slice(0, 8),
-    model: REASONING_MODEL,
+    ...data,
+    limitations,
+    model: usedFallback ? "Deterministic Fallback" : REASONING_MODEL,
   };
 }
 

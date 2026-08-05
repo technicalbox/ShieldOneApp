@@ -1,0 +1,13 @@
+[
+  { "keyword": "upi", "weight": 10, "category": "payment_channel", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "google play card", "weight": 16, "category": "payment_channel", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "itunes", "weight": 16, "category": "payment_channel", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "btc", "weight": 12, "category": "payment_channel", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "usdt", "weight": 12, "category": "payment_channel", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "western union", "weight": 16, "category": "payment_channel", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "paytm", "weight": 8, "category": "payment_channel", "severity": "low", "language": "en", "source": "shieldone" },
+  { "keyword": "phonepe", "weight": 8, "category": "payment_channel", "severity": "low", "language": "en", "source": "shieldone" },
+  { "keyword": "gpay", "weight": 8, "category": "payment_channel", "severity": "low", "language": "en", "source": "shieldone" },
+  { "keyword": "hawala", "weight": 18, "category": "payment_channel", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "moneygram", "weight": 16, "category": "payment_channel", "severity": "high", "language": "en", "source": "osint" }
+]

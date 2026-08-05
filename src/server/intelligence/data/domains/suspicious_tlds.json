@@ -1,0 +1,18 @@
+[
+  { "tld": ".xyz", "severity": "medium", "source": "guardian_ai", "notes": "Highly abused for cheap disposable domains" },
+  { "tld": ".top", "severity": "medium", "source": "guardian_ai", "notes": "Highly abused" },
+  { "tld": ".loan", "severity": "high", "source": "guardian_ai", "notes": "Associated with financial scams" },
+  { "tld": ".win", "severity": "medium", "source": "guardian_ai", "notes": "Associated with lottery scams" },
+  { "tld": ".click", "severity": "medium", "source": "guardian_ai", "notes": "Highly abused" },
+  { "tld": ".zip", "severity": "high", "source": "shieldone", "notes": "Used for malware distribution" },
+  { "tld": ".mov", "severity": "high", "source": "shieldone", "notes": "Used for malware distribution" },
+  { "tld": ".country", "severity": "low", "source": "shieldone", "notes": "Suspicious TLD" },
+  { "tld": ".gq", "severity": "high", "source": "shieldone", "notes": "Free TLD, highly abused" },
+  { "tld": ".cf", "severity": "high", "source": "shieldone", "notes": "Free TLD, highly abused" },
+  { "tld": ".tk", "severity": "high", "source": "shieldone", "notes": "Free TLD, highly abused" },
+  { "tld": ".ml", "severity": "high", "source": "shieldone", "notes": "Free TLD, highly abused" },
+  { "tld": ".rest", "severity": "low", "source": "shieldone", "notes": "Suspicious TLD" },
+  { "tld": ".quest", "severity": "low", "source": "shieldone", "notes": "Suspicious TLD" },
+  { "tld": ".cam", "severity": "low", "source": "shieldone", "notes": "Suspicious TLD" },
+  { "tld": ".lol", "severity": "low", "source": "shieldone", "notes": "Suspicious TLD" }
+]
