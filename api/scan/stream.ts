@@ -12,7 +12,7 @@ function normalizeEntity(type: string, value: string): string {
   return value.toLowerCase();
 }
 
-import { db } from "../../src/lib/firebase/client";
+import { db } from "../../src/lib/firebase/server-client";
 import { collection, doc, runTransaction, getDoc } from "firebase/firestore";
 import { extractEntities } from "../../src/server/intelligence/search";
 import {

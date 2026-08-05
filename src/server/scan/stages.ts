@@ -212,7 +212,7 @@ export function runIndicatorStage(input: { text: string; url: string | null }): 
 import { extractEntities } from "../intelligence/search";
 import { registry } from "../providers/registry/ProviderRegistry";
 import type { ThreatResult } from "../providers/base/ThreatProvider";
-import { db } from "../../lib/firebase/client";
+import { db } from "../../lib/firebase/server-client";
 
 import { collection, query, where, limit, getDocs } from "firebase/firestore";
 

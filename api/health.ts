@@ -1,4 +1,4 @@
-import { db } from "../src/lib/firebase/client";
+import { db } from "../src/lib/firebase/server-client";
 import { registry } from "../src/server/providers/registry/ProviderRegistry";
 import { collection, limit, getDocs } from "firebase/firestore";
 
