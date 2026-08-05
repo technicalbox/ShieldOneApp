@@ -4,7 +4,8 @@ import { VirusTotalProvider } from "../virustotal/VirusTotalProvider";
 import { AbuseIPDBProvider } from "../abuseipdb/AbuseIPDBProvider";
 import { SafeBrowsingProvider } from "../google/SafeBrowsingProvider";
 import { WhoisProvider } from "../whois/WhoisProvider";
-import { db } from "../../admin";
+import { db } from "../../../lib/firebase/client";
+import { doc, collection, getDoc, setDoc } from "firebase/firestore";
 
 class ProviderRegistry {
   private providers: ThreatProvider[] = [];
@@ -31,10 +32,10 @@ class ProviderRegistry {
     const results: Record<string, ThreatResult> = {};
     const promises = applicableProviders.map(async (provider) => {
       try {
-        const cacheRef = db.collection("enrichment_cache").doc(`${provider.id}_${value}`);
-        const cachedDoc = await cacheRef.get();
+        const cacheRef = doc(collection(db, "enrichment_cache"), `${provider.id}_${value}`);
+        const cachedDoc = await getDoc(cacheRef);
 
-        if (cachedDoc.exists) {
+        if (cachedDoc.exists()) {
           const cached = cachedDoc.data();
           const ageHours = (Date.now() - new Date(cached?.created_at).getTime()) / (1000 * 60 * 60);
           
@@ -54,7 +55,7 @@ class ProviderRegistry {
 
         if (result) {
           results[provider.id] = result;
-          await cacheRef.set({
+          await setDoc(cacheRef, {
             provider_id: provider.id,
             entity_value: value,
             result,

@@ -212,7 +212,9 @@ export function runIndicatorStage(input: { text: string; url: string | null }): 
 import { extractEntities } from "../intelligence/search";
 import { registry } from "../providers/registry/ProviderRegistry";
 import type { ThreatResult } from "../providers/base/ThreatProvider";
-import { db } from "../admin";
+import { db } from "../../lib/firebase/client";
+
+import { collection, query, where, limit, getDocs } from "firebase/firestore";
 
 export async function runCommunityStage(input: { text: string; url: string | null }): Promise<CommunityOutput> {
   const haystack = [input.text, input.url ?? ""].filter(Boolean).join("\n");
@@ -228,8 +230,9 @@ export async function runCommunityStage(input: { text: string; url: string | nul
   
   // This is a naive way, but works for the MVP. In a real app we'd construct a complex OR query
   // or use a dedicated search service.
-  const reportsRef = db.collection("reports");
-  const snapshot = await reportsRef.where("status", "==", "verified").limit(50).get();
+  const reportsRef = collection(db, "reports");
+  const q = query(reportsRef, where("status", "==", "verified"), limit(50));
+  const snapshot = await getDocs(q);
   
   const searchValues = entities.map(e => e.value.toLowerCase());
   const actualReports: any[] = [];
