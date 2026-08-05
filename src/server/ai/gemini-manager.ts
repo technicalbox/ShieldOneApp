@@ -61,9 +61,9 @@ export class GeminiManager {
           }
         },
         {
-          maxRetries: 3,
-          initialDelayMs: 500,
-          maxDelayMs: 5000,
+          maxRetries: Math.max(5, this.keyPool.poolSize * 2),
+          initialDelayMs: 200,
+          maxDelayMs: 2000,
           shouldRetry: isRetryableAiError
         }
       );

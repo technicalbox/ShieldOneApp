@@ -24,6 +24,10 @@ export class KeyPool {
     }));
   }
 
+  get poolSize(): number {
+    return this.pool.length;
+  }
+
   /**
    * Returns the healthiest key available, preferring keys with fewer active requests.
    */
@@ -90,25 +94,20 @@ export class KeyPool {
     record.consecutiveFails++;
     record.lastFailedAt = Date.now();
 
-    const status = error?.status || error?.response?.status;
+    const code = error?.code || error?.status || error?.response?.status;
     const msg = (error?.message || "").toLowerCase();
     
-    const isQuota = status === 429 && msg.includes("quota");
-    const isRateLimit = status === 429 && !isQuota;
-    const isServerError = status >= 500 && status < 600;
+    const isQuota = code === 429 || code === "RESOURCE_EXHAUSTED" || msg.includes("quota") || msg.includes("resource_exhausted");
+    const isRateLimit = msg.includes("rate limit") || msg.includes("rate_limit") || (code === 429 && !isQuota);
+    const isServerError = (typeof code === "number" && code >= 500 && code < 600) || msg.includes("500") || msg.includes("503");
 
     const masked = maskKey(key);
 
-    if (isQuota) {
-      record.status = "exhausted";
-      // Quota reset is usually next day, so 12 hours
-      record.cooldownUntil = Date.now() + 12 * 60 * 60 * 1000;
-      console.warn(`[KeyPool] Key ${masked} exhausted its quota.`);
-    } else if (isRateLimit) {
+    if (isQuota || isRateLimit) {
       record.status = "cooling_down";
-      // 60 seconds for rate limits
-      record.cooldownUntil = Date.now() + 60 * 1000;
-      console.warn(`[KeyPool] Key ${masked} rate-limited. Cooling down for 60s.`);
+      // Cool down for 5 minutes when quota or rate limit is hit so KeyPool immediately tries the next key
+      record.cooldownUntil = Date.now() + 5 * 60 * 1000;
+      console.warn(`[KeyPool] Key ${masked} hit quota/rate-limit (${code}). Cooling down for 5m. Rotating to next key.`);
     } else if (isServerError) {
       // Circuit breaker logic for server errors
       if (record.consecutiveFails >= 5) {

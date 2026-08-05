@@ -1,20 +1,29 @@
 export const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function isRetryableAiError(error: any): boolean {
-  const status = error?.status || error?.response?.status;
+  const code = error?.code || error?.status || error?.response?.status;
   const msg = (error?.message || "").toLowerCase();
   
-  // 429 = Rate limit or Quota exceeded
-  if (status === 429) return true;
+  // 429 = Rate limit or Quota exceeded (Google SDK uses status: "RESOURCE_EXHAUSTED" or code: 429)
+  if (
+    code === 429 || 
+    code === "RESOURCE_EXHAUSTED" || 
+    msg.includes("quota") || 
+    msg.includes("rate limit") || 
+    msg.includes("resource_exhausted") ||
+    msg.includes("429")
+  ) {
+    return true;
+  }
   
   // 404 = Model not found / unavailable on this API key (trigger fallback model!)
-  if (status === 404 || msg.includes("not found") || msg.includes("not_found")) return true;
+  if (code === 404 || msg.includes("not found") || msg.includes("not_found")) return true;
   
   // 5xx = Server errors
-  if (typeof status === "number" && status >= 500 && status < 600) return true;
+  if ((typeof code === "number" && code >= 500 && code < 600) || msg.includes("500") || msg.includes("503") || msg.includes("502")) return true;
   
   // Network/Connection errors (e.g. fetch failed)
-  if (!status && (msg.includes("fetch failed") || msg.includes("network") || msg.includes("econnreset"))) {
+  if (!code && (msg.includes("fetch failed") || msg.includes("network") || msg.includes("econnreset"))) {
     return true;
   }
   
