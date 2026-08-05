@@ -1,1 +1,0 @@
-import{n as e,s as t}from"./jsx-runtime-B5yqYJvp.js";var n=t(e(),1),r=`(prefers-reduced-motion: reduce)`;function i(){let[e,t]=(0,n.useState)(!1);return(0,n.useEffect)(()=>{let e=window.matchMedia(r);t(e.matches);let n=e=>t(e.matches);return e.addEventListener(`change`,n),()=>e.removeEventListener(`change`,n)},[]),e}export{i as t};

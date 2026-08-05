@@ -22,6 +22,7 @@ export default defineConfig({
     port: 8080,
   },
   ssr: {
+    external: ["firebase", "firebase/firestore", "firebase/auth", "firebase/app"],
   },
   build: {
     rollupOptions: {
