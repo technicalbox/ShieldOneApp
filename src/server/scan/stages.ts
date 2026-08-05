@@ -228,24 +228,31 @@ export async function runCommunityStage(input: { text: string; url: string | nul
     };
   }
   
-  // This is a naive way, but works for the MVP. In a real app we'd construct a complex OR query
-  // or use a dedicated search service.
-  const reportsRef = collection(db, "reports");
-  const q = query(reportsRef, where("status", "==", "verified"), limit(50));
-  const snapshot = await getDocs(q);
-  
   const searchValues = entities.map(e => e.value.toLowerCase());
   const actualReports: any[] = [];
   
-  snapshot.forEach(doc => {
-    const data = doc.data();
-    // Simulate searching through the report for these entities
-    const text = ((data.title || "") + " " + (data.description || "")).toLowerCase();
-    const hasMatch = searchValues.some(val => text.includes(val));
-    if (hasMatch && actualReports.length < 5) {
-      actualReports.push({ id: doc.id, ...data });
-    }
-  });
+  try {
+    const reportsRef = collection(db, "reports");
+    const q = query(reportsRef, where("status", "==", "verified"), limit(50));
+    const snapshot = await getDocs(q);
+    
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      // Simulate searching through the report for these entities
+      const text = ((data.title || "") + " " + (data.description || "")).toLowerCase();
+      const hasMatch = searchValues.some(val => text.includes(val));
+      if (hasMatch && actualReports.length < 5) {
+        actualReports.push({ id: doc.id, ...data });
+      }
+    });
+  } catch (err) {
+    console.error("Failed to query community reports:", err);
+    return {
+      checked: false,
+      matches: [],
+      coverageNote: "Could not access community reports database at this time.",
+    };
+  }
 
   return {
     checked: true,
