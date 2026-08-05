@@ -1,6 +1,3 @@
-export default async function GET(request: Request) {
-  return new Response(JSON.stringify({ status: "test ok" }), {
-    status: 200,
-    headers: { "Content-Type": "application/json" }
-  });
+export default async function handler(req, res) {
+  res.status(200).json({ status: "test ok" });
 }

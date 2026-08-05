@@ -27,187 +27,176 @@ import {
   runRecommendationStage,
 } from "../../src/server/scan/reasoning";
 
-export default async function POST(request: Request) {
-  
-  const authHeader = request.headers.get("Authorization");
+export default async function handler(req: any, res: any) {
+  const authHeader = req.headers.authorization || req.headers.Authorization;
   if (!authHeader?.startsWith("Bearer ")) {
-    return new Response("Unauthorized", { status: 401 });
+    return res.status(401).send("Unauthorized");
   }
   
   const idToken = authHeader.split("Bearer ")[1] as string;
-  if (!idToken) return new Response("Unauthorized", { status: 401 });
+  if (!idToken) return res.status(401).send("Unauthorized");
   let decodedToken;
   try {
     decodedToken = await auth.verifyIdToken(idToken);
   } catch (e) {
     console.error("Auth verification failed", e);
-    return new Response("Unauthorized", { status: 401 });
+    return res.status(401).send("Unauthorized");
   }
 
-  const encoder = new TextEncoder();
-  
-  const stream = new ReadableStream({
-    async start(controller) {
-      const send = (event: ScanStreamEvent) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-      };
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
 
-      try {
-        const body = await request.json();
-        const requestPayload: ScanRequest = {
-          inputType: body.inputType || "text",
-          text: body.text,
-          url: body.url,
-          imageDataUrl: body.imageDataUrl
-        };
+  const send = (event: ScanStreamEvent) => {
+    res.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
 
-        const traces: StageTrace[] = [];
-        const runStage = async <T,>(
-          id: StageId,
-          label: string,
-          action: () => Promise<T>,
-          payloadMapper: (res: T) => string
-        ): Promise<T> => {
-          const trace: StageTrace = { id, label, status: "running", headline: `Running ${label}...`, durationMs: 0, facts: [] };
-          send({ type: "stage", stage: trace });
-          const start = Date.now();
-          const result = await action();
-          const ms = Date.now() - start;
-          trace.status = "done";
-          trace.durationMs = ms;
-          trace.headline = payloadMapper(result);
-          traces.push(trace);
-          send({ type: "stage", stage: trace });
-          return result;
-        };
+  try {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const requestPayload: ScanRequest = {
+      inputType: body.inputType || "text",
+      text: body.text,
+      url: body.url,
+      imageDataUrl: body.imageDataUrl
+    };
 
-        const normalized = await runStage("input", "Input", () => Promise.resolve(runInputStage(requestPayload)), () => "Input normalized");
-        const ocr = await runStage("ocr", "OCR", () => runOcrStage({ imageDataUrl: requestPayload.imageDataUrl || null, inputType: normalized.inputType }), (res: any) => res.performed ? "OCR performed" : "No OCR needed");
-        
-        const combinedText = [normalized.text, ocr.extractedText, normalized.url].filter(Boolean).join("\n\n");
-        
-        const [lang, indicators, community, enrichment] = await Promise.all([
-          runStage("language", "Language", () => Promise.resolve(runLanguageStage({ text: combinedText })), (res: any) => `Detected ${res.name}`),
-          runStage("indicators", "Threat indicators", () => Promise.resolve(runIndicatorStage({ text: combinedText, url: normalized.url })), (res: any) => `Found ${res.indicators.length} indicators`),
-          runStage("community", "Community match", () => runCommunityStage({ text: combinedText, url: normalized.url }), (res: any) => res.coverageNote),
-          runStage("enrichment", "External intelligence", () => runEnrichmentStage({ text: combinedText, url: normalized.url }), (res: any) => res.summaryNote)
-        ]);
+    const traces: StageTrace[] = [];
+    const runStage = async <T,>(
+      id: StageId,
+      label: string,
+      action: () => Promise<T>,
+      payloadMapper: (res: T) => string
+    ): Promise<T> => {
+      const trace: StageTrace = { id, label, status: "running", headline: `Running ${label}...`, durationMs: 0, facts: [] };
+      send({ type: "stage", stage: trace });
+      const start = Date.now();
+      const result = await action();
+      const ms = Date.now() - start;
+      trace.status = "done";
+      trace.durationMs = ms;
+      trace.headline = payloadMapper(result);
+      traces.push(trace);
+      send({ type: "stage", stage: trace });
+      return result;
+    };
 
-        const reasoning = await runStage("reasoning", "AI reasoning", () =>
-          runReasoningStage({ normalized, ocr, language: lang, indicators, community, enrichment })
-        , () => "Reasoning complete");
+    const normalized = await runStage("input", "Input", () => Promise.resolve(runInputStage(requestPayload)), () => "Input normalized");
+    const ocr = await runStage("ocr", "OCR", () => runOcrStage({ imageDataUrl: requestPayload.imageDataUrl || null, inputType: normalized.inputType }), (res: any) => res.performed ? "OCR performed" : "No OCR needed");
+    
+    const combinedText = [normalized.text, ocr.extractedText, normalized.url].filter(Boolean).join("\n\n");
+    
+    const [lang, indicators, community, enrichment] = await Promise.all([
+      runStage("language", "Language", () => Promise.resolve(runLanguageStage({ text: combinedText })), (res: any) => `Detected ${res.name}`),
+      runStage("indicators", "Threat indicators", () => Promise.resolve(runIndicatorStage({ text: combinedText, url: normalized.url })), (res: any) => `Found ${res.indicators.length} indicators`),
+      runStage("community", "Community match", () => runCommunityStage({ text: combinedText, url: normalized.url }), (res: any) => res.coverageNote),
+      runStage("enrichment", "External intelligence", () => runEnrichmentStage({ text: combinedText, url: normalized.url }), (res: any) => res.summaryNote)
+    ]);
 
-        const recs = await runStage("recommendation", "Recommendation", () =>
-          Promise.resolve(runRecommendationStage({ reasoning }))
-        , () => "Recommendations generated");
-        
-        reasoning.recommendation = recs.steps;
-        
-        const scanRef = db.collection("users").doc(decodedToken.uid).collection("scans").doc();
-        const entities = extractEntities(combinedText);
+    const reasoning = await runStage("reasoning", "AI reasoning", () =>
+      runReasoningStage({ normalized, ocr, language: lang, indicators, community, enrichment })
+    , () => "Reasoning complete");
 
-        await db.runTransaction(async (transaction) => {
-          const entityDocs = [];
-          for (const entity of entities) {
-            const normalizedVal = normalizeEntity(entity.type, entity.value);
-            const entityRef = db.collection("threat_entities").doc(normalizedVal);
-            const existingDoc = await transaction.get(entityRef);
-            entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
-          }
+    const recs = await runStage("recommendation", "Recommendation", () =>
+      Promise.resolve(runRecommendationStage({ reasoning }))
+    , () => "Recommendations generated");
+    
+    reasoning.recommendation = recs.steps;
+    
+    const scanRef = db.collection("users").doc(decodedToken.uid).collection("scans").doc();
+    const entities = extractEntities(combinedText);
 
-          const scanData = {
-            user_id: decodedToken.uid,
-            input_type: normalized.inputType,
-            verdict: reasoning.verdict,
-            confidence: reasoning.confidence,
-            input_preview: combinedText.slice(0, 4000),
-            summary: reasoning.summary,
-            recommendation: reasoning.recommendation,
-            limitations: reasoning.limitations,
-            reasoning: reasoning.reasoning,
-            stages: traces,
-            model: reasoning.model,
-            created_at: new Date().toISOString()
-          };
-          transaction.set(scanRef, scanData);
-
-          const findings = reasoning.evidence.map((item: any) => {
-            const start = combinedText.toLowerCase().indexOf(item.quote.toLowerCase());
-            return {
-              scan_id: scanRef.id,
-              finding_type: item.kind,
-              label: item.tactic,
-              severity: item.severity,
-              evidence_span: item.quote,
-              explanation: item.explanation,
-              span_start: start >= 0 ? start : null,
-              span_end: start >= 0 ? start + item.quote.length : null,
-            };
-          });
-          
-          for (const finding of findings) {
-            const findingRef = scanRef.collection("findings").doc();
-            transaction.set(findingRef, finding);
-          }
-
-          if (entities.length > 0) {
-            const riskIncrement = reasoning.verdict === "fraud" ? 20 : reasoning.verdict === "suspicious" ? 5 : 0;
-            for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
-              if (existingDoc.exists) {
-                const existing = existingDoc.data()!;
-                transaction.update(entityRef, {
-                  scan_count: (existing["scan_count"] || 0) + 1,
-                  risk_score: Math.min(100, (existing["risk_score"] || 0) + riskIncrement),
-                  last_seen: new Date().toISOString()
-                });
-              } else {
-                transaction.set(entityRef, {
-                  entity_type: entity.type,
-                  entity_value: entity.value,
-                  normalized_value: normalizedVal,
-                  risk_score: riskIncrement,
-                  scan_count: 1,
-                  first_seen: new Date().toISOString(),
-                  last_seen: new Date().toISOString()
-                });
-              }
-            }
-          }
-        });
-
-        const report = {
-          id: scanRef.id,
-          inputType: normalized.inputType,
-          inputText: combinedText,
-          url: normalized.url,
-          verdict: reasoning.verdict,
-          verdictLabel: reasoning.verdictLabel,
-          confidence: reasoning.confidence,
-          summary: reasoning.summary,
-          evidence: reasoning.evidence,
-          reasoning: reasoning.reasoning,
-          recommendation: reasoning.recommendation,
-          limitations: reasoning.limitations,
-          stages: traces,
-          model: reasoning.model,
-          createdAt: new Date().toISOString(),
-        };
-        
-        send({ type: "report", report });
-      } catch (error: any) {
-        console.error("Scan pipeline error:", error);
-        send({ type: "error", message: error?.message || "The scan could not be completed." });
-      } finally {
-        controller.close();
+    await db.runTransaction(async (transaction) => {
+      const entityDocs = [];
+      for (const entity of entities) {
+        const normalizedVal = normalizeEntity(entity.type, entity.value);
+        const entityRef = db.collection("threat_entities").doc(normalizedVal);
+        const existingDoc = await transaction.get(entityRef);
+        entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
       }
-    }
-  });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      "Connection": "keep-alive",
-    },
-  });
+      const scanData = {
+        user_id: decodedToken.uid,
+        input_type: normalized.inputType,
+        verdict: reasoning.verdict,
+        confidence: reasoning.confidence,
+        input_preview: combinedText.slice(0, 4000),
+        summary: reasoning.summary,
+        recommendation: reasoning.recommendation,
+        limitations: reasoning.limitations,
+        reasoning: reasoning.reasoning,
+        stages: traces,
+        model: reasoning.model,
+        created_at: new Date().toISOString()
+      };
+      transaction.set(scanRef, scanData);
+
+      const findings = reasoning.evidence.map((item: any) => {
+        const start = combinedText.toLowerCase().indexOf(item.quote.toLowerCase());
+        return {
+          scan_id: scanRef.id,
+          finding_type: item.kind,
+          label: item.tactic,
+          severity: item.severity,
+          evidence_span: item.quote,
+          explanation: item.explanation,
+          span_start: start >= 0 ? start : null,
+          span_end: start >= 0 ? start + item.quote.length : null,
+        };
+      });
+      
+      for (const finding of findings) {
+        const findingRef = scanRef.collection("findings").doc();
+        transaction.set(findingRef, finding);
+      }
+
+      if (entities.length > 0) {
+        const riskIncrement = reasoning.verdict === "fraud" ? 20 : reasoning.verdict === "suspicious" ? 5 : 0;
+        for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
+          if (existingDoc.exists) {
+            const existing = existingDoc.data()!;
+            transaction.update(entityRef, {
+              scan_count: (existing["scan_count"] || 0) + 1,
+              risk_score: Math.min(100, (existing["risk_score"] || 0) + riskIncrement),
+              last_seen: new Date().toISOString()
+            });
+          } else {
+            transaction.set(entityRef, {
+              entity_type: entity.type,
+              entity_value: entity.value,
+              normalized_value: normalizedVal,
+              risk_score: riskIncrement,
+              scan_count: 1,
+              first_seen: new Date().toISOString(),
+              last_seen: new Date().toISOString()
+            });
+          }
+        }
+      }
+    });
+
+    const report = {
+      id: scanRef.id,
+      inputType: normalized.inputType,
+      inputText: combinedText,
+      url: normalized.url,
+      verdict: reasoning.verdict,
+      verdictLabel: reasoning.verdictLabel,
+      confidence: reasoning.confidence,
+      summary: reasoning.summary,
+      evidence: reasoning.evidence,
+      reasoning: reasoning.reasoning,
+      recommendation: reasoning.recommendation,
+      limitations: reasoning.limitations,
+      stages: traces,
+      model: reasoning.model,
+      createdAt: new Date().toISOString(),
+    };
+    
+    send({ type: "report", report });
+  } catch (error: any) {
+    console.error("Scan pipeline error:", error);
+    send({ type: "error", message: error?.message || "The scan could not be completed." });
+  } finally {
+    res.end();
+  }
 }
