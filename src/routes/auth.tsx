@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, createFileRoute, redirect } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { MoveRight } from "lucide-react";
+import { OriginButton } from "@/components/ui/origin-button";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -159,26 +160,25 @@ function AuthPage() {
                 disabled={submitting}
                 className="w-full bg-white/5 border border-white/10 rounded-full px-6 py-4 text-white placeholder-white/40 focus:outline-none focus:border-white/30 transition-colors"
               />
-              <div className="relative">
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password"
-                  disabled={submitting}
-                  className="w-full bg-white/5 border border-white/10 rounded-full px-6 py-4 text-white placeholder-white/40 focus:outline-none focus:border-white/30 transition-colors"
-                />
-                <motion.button
-                  type="submit"
-                  disabled={submitting}
-                  whileHover="hover"
-                  whileTap="tap"
-                  variants={buttonVariants}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 bg-white rounded-full p-3 transition-colors hover:bg-neutral-200 disabled:opacity-50"
-                >
-                  <MoveRight className="w-4 h-4 text-black" />
-                </motion.button>
-              </div>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                disabled={submitting}
+                className="w-full bg-white/5 border border-white/10 rounded-full px-6 py-4 text-white placeholder-white/40 focus:outline-none focus:border-white/30 transition-colors"
+              />
+            </motion.div>
+            
+            <motion.div variants={itemVariants}>
+              <OriginButton
+                type="submit"
+                disabled={submitting}
+                className="w-full h-14 rounded-full bg-white text-black hover:bg-neutral-200 dark:bg-white dark:text-black dark:hover:bg-neutral-200 border-none"
+              >
+                {mode === "login" ? "Sign in" : "Create account"}
+                <MoveRight className="w-4 h-4 ml-2" />
+              </OriginButton>
             </motion.div>
           </form>
 
@@ -190,23 +190,20 @@ function AuthPage() {
             </div>
 
             <div className="space-y-3 mt-4">
-              <motion.button
+              <OriginButton
                 type="button"
-                variants={buttonVariants}
-                whileHover="hover"
-                whileTap="tap"
                 onClick={handleGoogle}
                 disabled={googlePending || submitting}
-                className="w-full flex items-center justify-center gap-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-full px-6 py-4 transition-colors disabled:opacity-50"
+                className="w-full h-14 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-white dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
               >
-                <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden>
+                <svg viewBox="0 0 24 24" className="w-5 h-5 mr-3" aria-hidden>
                   <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9Z" />
                   <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24Z" />
                   <path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.6V6.7H1.4a12 12 0 0 0 0 10.8l4-3.1Z" />
                   <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.7l4 3.1C6.3 6.9 8.9 4.8 12 4.8Z" />
                 </svg>
                 {googlePending ? "Connecting..." : "Continue with Google"}
-              </motion.button>
+              </OriginButton>
             </div>
           </motion.div>
 

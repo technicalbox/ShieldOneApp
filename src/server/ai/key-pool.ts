@@ -6,10 +6,6 @@ export class KeyPool {
 
   constructor(keys: string[]) {
     const uniqueKeys = Array.from(new Set(keys.filter((k) => k.trim().length > 0)));
-    
-    if (uniqueKeys.length === 0) {
-      throw new Error("No Gemini API keys provided to the KeyPool.");
-    }
 
     this.pool = uniqueKeys.map((key) => ({
       key,
@@ -32,6 +28,12 @@ export class KeyPool {
    * Returns the healthiest key available, preferring keys with fewer active requests.
    */
   acquireKey(): string {
+    if (this.pool.length === 0) {
+      throw new Error(
+        "No Gemini API keys configured. Add VITE_GEMINI_API_KEY to your .env file."
+      );
+    }
+
     this.refreshCooldowns();
 
     // 1. Try to find a healthy key
@@ -154,9 +156,19 @@ export class KeyPool {
       keys.push(process.env.GEMINI_API_KEY.trim());
     }
 
-    // Discover VITE_GEMINI_API_KEY
+    // Discover VITE_GEMINI_API_KEY from process.env
     if (process.env.VITE_GEMINI_API_KEY) {
       keys.push(process.env.VITE_GEMINI_API_KEY.trim());
+    }
+
+    // Fallback: check import.meta.env (Vite SSR provides VITE_ vars here)
+    try {
+      const viteEnv = (import.meta as any).env;
+      if (viteEnv?.VITE_GEMINI_API_KEY && !keys.includes(viteEnv.VITE_GEMINI_API_KEY.trim())) {
+        keys.push(viteEnv.VITE_GEMINI_API_KEY.trim());
+      }
+    } catch {
+      // import.meta.env not available in this runtime
     }
 
     // Discover numbered keys (e.g. GEMINI_API_KEY_1)
@@ -173,3 +185,4 @@ export class KeyPool {
     return new KeyPool(keys);
   }
 }
+

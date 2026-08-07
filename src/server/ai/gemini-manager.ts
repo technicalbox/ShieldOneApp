@@ -124,5 +124,19 @@ export class GeminiManager {
   }
 }
 
-// Export a singleton instance to share connection pools and state across the server
-export const geminiManager = new GeminiManager();
+// Lazy singleton — avoids crashing at module-load time if env vars aren't ready yet
+let _instance: GeminiManager | null = null;
+
+export function getGeminiManager(): GeminiManager {
+  if (!_instance) {
+    _instance = new GeminiManager();
+  }
+  return _instance;
+}
+
+/** @deprecated Use getGeminiManager() instead. Kept for backward compatibility. */
+export const geminiManager: GeminiManager = new Proxy({} as GeminiManager, {
+  get(_target, prop, receiver) {
+    return Reflect.get(getGeminiManager(), prop, receiver);
+  },
+});

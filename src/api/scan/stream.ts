@@ -123,7 +123,7 @@ export default async function POST(request: Request) {
           runStage("language", "Language", () => Promise.resolve(runLanguageStage({ text: combinedText })), (res: any) => `Detected ${res.name}`),
           runStage("indicators", "Threat indicators", () => Promise.resolve(runIndicatorStage({ text: combinedText, url: normalized.url })), (res: any) => `Found ${res.indicators.length} indicators`),
           runStage("community", "Community match", () => withTimeout(runCommunityStage({ text: combinedText, url: normalized.url }), 3000, { checked: false, matches: [], coverageNote: "Timeout" }), (res: any) => res.coverageNote),
-          runStage("enrichment", "External intelligence", () => withTimeout(runEnrichmentStage({ text: combinedText, url: normalized.url }), 4000, { performed: false, summaryNote: "Timeout" }), (res: any) => res.summaryNote)
+          runStage("enrichment", "External intelligence", () => withTimeout(runEnrichmentStage({ text: combinedText, url: normalized.url }), 4000, { performed: false, results: {}, summaryNote: "Timeout" }), (res: any) => res.summaryNote)
         ]);
 
         // --- DECISION ENGINE ---
