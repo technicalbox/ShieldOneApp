@@ -1,19 +1,16 @@
 import { useState } from "react";
 import { Link, useNavigate, createFileRoute, redirect } from "@tanstack/react-router";
-import { 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword, 
-  signInWithPopup, 
-  GoogleAuthProvider 
+import { motion } from "framer-motion";
+import { MoveRight } from "lucide-react";
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInWithPopup,
+  GoogleAuthProvider,
 } from "firebase/auth";
 import { auth } from "@/lib/firebase/client";
 import { friendlyAuthError } from "@/lib/auth/errors";
-import { Action } from "@/components/primitives/action";
-import { Eyebrow } from "@/components/primitives/surfaces";
-import { Reveal } from "@/components/primitives/reveal";
-import { AuthInput, AuthLabel, AuthFieldError, AuthErrorCard } from "@/components/auth/auth-fields";
-import { ShieldGlow } from "@/components/three/shield-glow";
-import { ShieldCheck } from "lucide-react";
+import { OrganismStage } from "@/components/three/organism-stage";
 
 const SAFE_REDIRECT = /^\/[A-Za-z0-9\-._~/]*$/;
 
@@ -38,9 +35,6 @@ export const Route = createFileRoute("/auth")({
     ],
   }),
   beforeLoad: async ({ search }) => {
-    // Basic synchronous check since Firebase restores state asynchronously.
-    // The proper redirect will happen via AuthContext if needed, 
-    // but if we already know they are logged in, we can redirect fast.
     if (auth.currentUser) {
       throw redirect({ to: search.redirect ?? "/dashboard", replace: true });
     }
@@ -48,74 +42,44 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-type Mode = "login" | "signup";
-
 function AuthPage() {
-  const { mode: initialMode } = Route.useSearch();
-  const [mode, setMode] = useState<Mode>(initialMode === "signup" ? "signup" : "login");
-
-  return (
-    <main className="grain relative flex min-h-[100svh] flex-col overflow-hidden bg-deep">
-      <ShieldGlow count={1000} />
-      <div className="relative z-10 flex flex-1 items-center justify-center px-6 py-16">
-        <div className="w-full max-w-md">
-          <Link to="/" className="mb-12 flex items-center justify-center gap-2">
-            <span className="font-display text-2xl tracking-tight">
-              Shield<span className="text-signal">One</span>
-            </span>
-          </Link>
-
-          <div className="glass rounded-2xl p-8 md:p-10">
-            <Reveal>
-              <Eyebrow className="mb-6 justify-center">
-                {mode === "login" ? "Welcome back" : "Create your account"}
-              </Eyebrow>
-            </Reveal>
-
-            <div className="mb-8 flex gap-1 rounded-pill border border-border p-1">
-              <button
-                onClick={() => setMode("login")}
-                aria-pressed={mode === "login"}
-                className={`flex-1 rounded-pill py-2.5 text-sm font-medium transition-all duration-300 ${
-                  mode === "login"
-                    ? "bg-signal/15 text-signal"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Sign in
-              </button>
-              <button
-                onClick={() => setMode("signup")}
-                aria-pressed={mode === "signup"}
-                className={`flex-1 rounded-pill py-2.5 text-sm font-medium transition-all duration-300 ${
-                  mode === "signup"
-                    ? "bg-signal/15 text-signal"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Sign up
-              </button>
-            </div>
-
-            <AuthForm key={mode} mode={mode} />
-          </div>
-        </div>
-      </div>
-    </main>
-  );
-}
-
-function AuthForm({ mode }: { mode: Mode }) {
   const navigate = useNavigate();
-  const { redirect: redirectTo } = Route.useSearch();
+  const { redirect: redirectTo, mode: initialMode } = Route.useSearch();
   const destination = redirectTo ?? "/dashboard";
+  const [mode, setMode] = useState<"login" | "signup">(initialMode === "signup" ? "signup" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<ReturnType<typeof friendlyAuthError> | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [signupComplete, setSignupComplete] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
+
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    visible: {
+      opacity: 1,
+      transition: {
+        duration: 0.8,
+        staggerChildren: 0.1,
+      },
+    },
+  };
+
+  const itemVariants = {
+    hidden: { opacity: 0, y: 20 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      transition: { duration: 0.6, ease: "easeOut" },
+    },
+  };
+
+  const buttonVariants = {
+    hover: {
+      scale: 1.02,
+      transition: { duration: 0.2 },
+    },
+    tap: { scale: 0.98 },
+  };
 
   async function handleGoogle() {
     setError(null);
@@ -130,131 +94,141 @@ function AuthForm({ mode }: { mode: Mode }) {
     }
   }
 
-  function validate(): boolean {
-    const errors: Record<string, string> = {};
-    if (!email.trim()) errors["email"] = "Enter your email address.";
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-      errors["email"] = "Enter a valid email address.";
-    if (!password) errors["password"] = "Enter your password.";
-    else if (password.length < 8) errors["password"] = "Use at least 8 characters.";
-    setFieldErrors(errors);
-    return Object.keys(errors).length === 0;
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!validate()) return;
-    setSubmitting(true);
 
+    if (!email.trim() || !password) {
+      setError({ title: "Validation Error", description: "Please enter both email and password." });
+      return;
+    }
+
+    setSubmitting(true);
     try {
       if (mode === "signup") {
         await createUserWithEmailAndPassword(auth, email.trim(), password);
-        setSignupComplete(true);
-        setSubmitting(false);
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
-        navigate({ to: "/dashboard", replace: true });
       }
+      navigate({ to: destination, replace: true });
     } catch (err: any) {
       setError(friendlyAuthError(err));
       setSubmitting(false);
     }
   }
 
-  if (signupComplete) {
-    return (
-      <Reveal>
-        <div className="flex flex-col items-center gap-6 text-center">
-          <div className="flex size-16 items-center justify-center rounded-full bg-safe/15">
-            <ShieldCheck className="size-8 text-safe" aria-hidden />
-          </div>
-          <h2 className="display-md max-w-[20ch] text-balance">
-            Account created successfully.
-          </h2>
-          <p className="max-w-[44ch] text-sm leading-relaxed text-muted-foreground">
-            You can now proceed to the dashboard.
-          </p>
-          <button
-            onClick={() => navigate({ to: "/dashboard", replace: true })}
-            className="text-sm text-signal underline-offset-4 hover:underline"
-          >
-            Go to Dashboard
-          </button>
-        </div>
-      </Reveal>
-    );
-  }
-
   return (
-    <Reveal>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
-        {error && <AuthErrorCard {...error} />}
-
-        <div>
-          <AuthLabel htmlFor="email">Email</AuthLabel>
-          <AuthInput
-            id="email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            disabled={submitting}
-            placeholder="you@example.com"
-            aria-invalid={!!fieldErrors["email"]}
-          />
-          <AuthFieldError>{fieldErrors["email"]}</AuthFieldError>
-        </div>
-
-        <div>
-          <AuthLabel htmlFor="password">Password</AuthLabel>
-          <AuthInput
-            id="password"
-            type="password"
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={submitting}
-            placeholder={mode === "signup" ? "At least 8 characters" : "Your password"}
-            aria-invalid={!!fieldErrors["password"]}
-          />
-          <AuthFieldError>{fieldErrors["password"]}</AuthFieldError>
-        </div>
-
-        <Action type="submit" size="lg" disabled={submitting} className="w-full justify-center">
-          {submitting ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
-        </Action>
-
-        <div className="flex items-center gap-4" aria-hidden>
-          <span className="h-px flex-1 bg-border" />
-          <span className="text-[0.7rem] uppercase tracking-[0.2em] text-muted-foreground">or</span>
-          <span className="h-px flex-1 bg-border" />
-        </div>
-
-        <button
-          type="button"
-          onClick={handleGoogle}
-          disabled={googlePending || submitting}
-          className="flex w-full items-center justify-center gap-3 rounded-pill border border-border px-5 py-3 text-sm font-medium transition-colors hover:bg-foreground/5 disabled:opacity-60"
+    <main className="relative min-h-[100svh] overflow-x-clip bg-deep">
+      <OrganismStage />
+      
+      <div className="relative min-h-[100svh] z-10 flex items-center justify-center p-4">
+        <motion.div
+          variants={containerVariants}
+          initial="hidden"
+          animate="visible"
+          className="w-full max-w-md p-8 rounded-3xl bg-white/5 dark:bg-black/20 backdrop-blur-3xl border border-white/10 shadow-2xl"
         >
-          <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
-            <path
-              fill="#4285F4"
-              d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9Z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24Z"
-            />
-            <path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.6V6.7H1.4a12 12 0 0 0 0 10.8l4-3.1Z" />
-            <path
-              fill="#EA4335"
-              d="M12 4.8c1.8 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.7l4 3.1C6.3 6.9 8.9 4.8 12 4.8Z"
-            />
-          </svg>
-          {googlePending ? "Connecting to Google…" : "Continue with Google"}
-        </button>
-      </form>
-    </Reveal>
+          <motion.div variants={itemVariants} className="text-center mb-8">
+            <Link to="/" className="inline-block mb-4">
+              <span className="font-display text-2xl tracking-tight text-white">
+                Shield<span className="text-signal">One</span>
+              </span>
+            </Link>
+            <h1 className="text-3xl font-light text-gray-900 dark:text-white mb-2">
+              {mode === "login" ? "Welcome back" : "Create account"}
+            </h1>
+            <p className="text-gray-500 dark:text-gray-400">
+              {mode === "login" ? "Please enter your details to sign in" : "Sign up for a new account"}
+            </p>
+          </motion.div>
+
+          {error && (
+            <motion.div variants={itemVariants} className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20">
+              <h3 className="text-sm font-medium text-red-500">{error.title}</h3>
+              <p className="text-sm text-red-500/80">{error.description}</p>
+            </motion.div>
+          )}
+
+          <form onSubmit={handleSubmit}>
+            <motion.div variants={itemVariants} className="space-y-4 mb-6">
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email address"
+                disabled={submitting}
+                className="w-full bg-white/5 border border-white/10 rounded-full px-6 py-4 text-white placeholder-white/40 focus:outline-none focus:border-white/30 transition-colors"
+              />
+              <div className="relative">
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  disabled={submitting}
+                  className="w-full bg-white/5 border border-white/10 rounded-full px-6 py-4 text-white placeholder-white/40 focus:outline-none focus:border-white/30 transition-colors"
+                />
+                <motion.button
+                  type="submit"
+                  disabled={submitting}
+                  whileHover="hover"
+                  whileTap="tap"
+                  variants={buttonVariants}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 bg-white rounded-full p-3 transition-colors hover:bg-neutral-200 disabled:opacity-50"
+                >
+                  <MoveRight className="w-4 h-4 text-black" />
+                </motion.button>
+              </div>
+            </motion.div>
+          </form>
+
+          <motion.div variants={itemVariants} className="mt-8">
+            <div className="relative flex items-center gap-4 py-4">
+              <div className="flex-grow border-t border-white/10"></div>
+              <span className="text-xs text-white/40 uppercase tracking-wider">or</span>
+              <div className="flex-grow border-t border-white/10"></div>
+            </div>
+
+            <div className="space-y-3 mt-4">
+              <motion.button
+                type="button"
+                variants={buttonVariants}
+                whileHover="hover"
+                whileTap="tap"
+                onClick={handleGoogle}
+                disabled={googlePending || submitting}
+                className="w-full flex items-center justify-center gap-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-full px-6 py-4 transition-colors disabled:opacity-50"
+              >
+                <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden>
+                  <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9Z" />
+                  <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24Z" />
+                  <path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.6V6.7H1.4a12 12 0 0 0 0 10.8l4-3.1Z" />
+                  <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.7l4 3.1C6.3 6.9 8.9 4.8 12 4.8Z" />
+                </svg>
+                {googlePending ? "Connecting..." : "Continue with Google"}
+              </motion.button>
+            </div>
+          </motion.div>
+
+          <motion.div variants={itemVariants} className="mt-8 text-center text-sm text-white/50">
+            {mode === "login" ? (
+              <>
+                Don't have an account?{" "}
+                <button type="button" onClick={() => setMode("signup")} className="text-white hover:underline transition-all">
+                  Sign up
+                </button>
+              </>
+            ) : (
+              <>
+                Already have an account?{" "}
+                <button type="button" onClick={() => setMode("login")} className="text-white hover:underline transition-all">
+                  Sign in
+                </button>
+              </>
+            )}
+          </motion.div>
+        </motion.div>
+      </div>
+    </main>
   );
 }
