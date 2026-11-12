@@ -1,0 +1,143 @@
+import { auth, db } from "@/lib/firebase/client";
+import { collection, doc, runTransaction } from "firebase/firestore";
+import type { ScanRequest, ScanStreamEvent } from "@/lib/scan/types";
+
+function normalizeEntity(type: string, value: string): string {
+  if (type === "url" || type === "domain") {
+    return value.toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  }
+  return value.toLowerCase();
+}
+
+/** Streams the live pipeline from the server, one event per stage. */
+export async function streamScan(
+  request: ScanRequest,
+  onEvent: (event: ScanStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Your session expired. Sign in again to run a scan.");
+  const token = await user.getIdToken();
+
+  const init: RequestInit = {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(request),
+  };
+  if (signal) init.signal = signal;
+
+  const response = await fetch("/api/scan/stream", init);
+
+  if (!response.ok || !response.body) {
+    if (response.status === 401) throw new Error("Your session expired. Sign in again.");
+    throw new Error("The scanner is unavailable right now. Please try again.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const line = frame.split("\n").find((l) => l.startsWith("data: "));
+      if (line) {
+        try {
+          const event = JSON.parse(line.slice(6)) as ScanStreamEvent;
+          
+          if (event.type === "report") {
+            // Write the scan result to Firestore from the client using the authenticated session
+            const report = event.report;
+            const scanRef = doc(db, "users", user.uid, "scans", report.id!);
+            const entities = report.entities || [];
+
+            await runTransaction(db, async (transaction) => {
+              const entityDocs = [];
+              for (const entity of entities) {
+                const normalizedVal = normalizeEntity(entity.type, entity.value);
+                const entityRef = doc(db, "threat_entities", normalizedVal);
+                const existingDoc = await transaction.get(entityRef);
+                entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
+              }
+
+              const scanData = {
+                user_id: user.uid,
+                input_type: report.inputType,
+                verdict: report.verdict,
+                confidence: report.confidence,
+                input_preview: report.inputText.slice(0, 4000),
+                summary: report.summary,
+                recommendation: report.recommendation,
+                limitations: report.limitations,
+                reasoning: report.reasoning,
+                stages: report.stages,
+                model: report.model,
+                created_at: report.createdAt
+              };
+              transaction.set(scanRef, scanData);
+
+              const findings = report.evidence.map((item: any) => {
+                const start = report.inputText.toLowerCase().indexOf(item.quote.toLowerCase());
+                return {
+                  scan_id: scanRef.id,
+                  finding_type: item.kind,
+                  label: item.tactic,
+                  severity: item.severity,
+                  evidence_span: item.quote,
+                  explanation: item.explanation,
+                  span_start: start >= 0 ? start : null,
+                  span_end: start >= 0 ? start + item.quote.length : null,
+                };
+              });
+              
+              for (const finding of findings) {
+                const findingRef = doc(collection(db, `users/${user.uid}/scans/${scanRef.id}/findings`));
+                transaction.set(findingRef, finding);
+              }
+
+              if (entities.length > 0) {
+                const riskIncrement = report.verdict === "fraud" ? 20 : report.verdict === "suspicious" ? 5 : 0;
+                for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
+                  if (existingDoc.exists()) {
+                    const existing = existingDoc.data()!;
+                    transaction.update(entityRef, {
+                      scan_count: (existing["scan_count"] || 0) + 1,
+                      risk_score: Math.min(100, (existing["risk_score"] || 0) + riskIncrement),
+                      last_seen: new Date().toISOString()
+                    });
+                  } else {
+                    transaction.set(entityRef, {
+                      entity_type: entity.type,
+                      entity_value: entity.value,
+                      normalized_value: normalizedVal,
+                      risk_score: riskIncrement,
+                      scan_count: 1,
+                      first_seen: new Date().toISOString(),
+                      last_seen: new Date().toISOString()
+                    });
+                  }
+                }
+              }
+            }).catch(err => {
+              console.error("Failed to save scan result to Firestore:", err);
+            });
+          }
+          
+          onEvent(event);
+        } catch {
+          /* ignore malformed frame */
+        }
+      }
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+}

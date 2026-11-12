@@ -1,0 +1,15 @@
+[
+  { "keyword": "this is your boss", "weight": 14, "category": "authority", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "from the bank", "weight": 14, "category": "authority", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "customs", "weight": 12, "category": "authority", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "police", "weight": 14, "category": "authority", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "income tax", "weight": 14, "category": "authority", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "courier", "weight": 10, "category": "authority", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "government", "weight": 12, "category": "authority", "severity": "medium", "language": "en", "source": "osint" },
+  { "keyword": "rbi", "weight": 14, "category": "authority", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "central bureau", "weight": 16, "category": "authority", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "cyber cell", "weight": 14, "category": "authority", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "sarkar", "weight": 12, "category": "authority", "severity": "medium", "language": "hi", "source": "shieldone" },
+  { "keyword": "bank se", "weight": 14, "category": "authority", "severity": "high", "language": "hi", "source": "shieldone" },
+  { "keyword": "police se", "weight": 14, "category": "authority", "severity": "high", "language": "hi", "source": "shieldone" }
+]

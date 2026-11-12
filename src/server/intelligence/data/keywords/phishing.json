@@ -1,0 +1,20 @@
+[
+  { "keyword": "otp", "weight": 18, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "one time password", "weight": 18, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "cvv", "weight": 20, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "pin", "weight": 16, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "password", "weight": 14, "category": "credential_harvesting", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "net banking", "weight": 16, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "aadhaar", "weight": 16, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "social security", "weight": 16, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "seed phrase", "weight": 20, "category": "credential_harvesting", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "click here", "weight": 12, "category": "phishing", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "login here", "weight": 12, "category": "phishing", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "confirm your identity", "weight": 14, "category": "phishing", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "update your details", "weight": 12, "category": "phishing", "severity": "medium", "language": "en", "source": "osint" },
+  { "keyword": "verify your identity", "weight": 14, "category": "phishing", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "don't tell", "weight": 12, "category": "secrecy", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "keep this between us", "weight": 14, "category": "secrecy", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "keep this secret", "weight": 14, "category": "secrecy", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "kisi ko mat batana", "weight": 14, "category": "secrecy", "severity": "medium", "language": "hi", "source": "shieldone" }
+]

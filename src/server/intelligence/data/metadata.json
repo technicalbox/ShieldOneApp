@@ -1,0 +1,22 @@
+{
+  "version": "1.0.0",
+  "description": "ShieldOne Local Intelligence Database - Master Metadata",
+  "lastUpdated": "2026-08-05",
+  "sources": [
+    "Guardian AI (seed data)",
+    "PhishTank (community phishing URLs)",
+    "OpenPhish (phishing intelligence)",
+    "URLHaus (malware distribution URLs)",
+    "MITRE ATT&CK (technique taxonomy)",
+    "OWASP (web security patterns)",
+    "Manual curation by ShieldOne team"
+  ],
+  "datasets": {
+    "keywords": "Weighted keyword lists organized by manipulation tactic",
+    "patterns": "Regex patterns for entity and threat detection",
+    "domains": "Trusted, suspicious, and malicious domain lists",
+    "brands": "Known brand names for impersonation detection",
+    "rules": "Contextual combination rules for weighted scoring",
+    "entities": "Known malicious entities (wallets, phones, emails)"
+  }
+}

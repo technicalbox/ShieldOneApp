@@ -1,0 +1,23 @@
+[
+  { "keyword": "lottery", "weight": 20, "category": "greed", "severity": "high", "language": "en", "source": "guardian_ai" },
+  { "keyword": "winner", "weight": 18, "category": "greed", "severity": "high", "language": "en", "source": "guardian_ai" },
+  { "keyword": "you have won", "weight": 20, "category": "greed", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "congratulations", "weight": 14, "category": "greed", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "lucky winner", "weight": 20, "category": "greed", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "cash back", "weight": 12, "category": "greed", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "refund approved", "weight": 14, "category": "greed", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "claim your", "weight": 14, "category": "greed", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "free gift", "weight": 12, "category": "greed", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "investment", "weight": 10, "category": "greed", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "guaranteed returns", "weight": 18, "category": "greed", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "double your money", "weight": 20, "category": "greed", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "risk free", "weight": 14, "category": "greed", "severity": "medium", "language": "en", "source": "osint" },
+  { "keyword": "wire transfer", "weight": 14, "category": "greed", "severity": "high", "language": "en", "source": "guardian_ai" },
+  { "keyword": "gift card", "weight": 16, "category": "greed", "severity": "high", "language": "en", "source": "guardian_ai" },
+  { "keyword": "crypto", "weight": 10, "category": "greed", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "bitcoin", "weight": 10, "category": "greed", "severity": "medium", "language": "en", "source": "guardian_ai" },
+  { "keyword": "inam", "weight": 16, "category": "greed", "severity": "high", "language": "hi", "source": "shieldone" },
+  { "keyword": "jeet gaye", "weight": 18, "category": "greed", "severity": "high", "language": "hi", "source": "shieldone" },
+  { "keyword": "muft", "weight": 12, "category": "greed", "severity": "medium", "language": "hi", "source": "shieldone" },
+  { "keyword": "paisa double", "weight": 20, "category": "greed", "severity": "high", "language": "hi", "source": "shieldone" }
+]

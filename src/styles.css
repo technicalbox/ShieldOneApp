@@ -1,0 +1,232 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * ShieldOne design system.
+ * Single source of truth for color, type, space, radius, glass, elevation, motion.
+ * Never hardcode raw colors in components — compose from these tokens.
+ */
+
+@theme inline {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --radius-pill: 999px;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Verdict semantics — calm safe, clear danger, honest uncertainty */
+  --color-safe: var(--safe);
+  --color-safe-foreground: var(--safe-foreground);
+  --color-caution: var(--caution);
+  --color-caution-foreground: var(--caution-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-unknown: var(--unknown);
+
+  --color-signal: var(--signal);
+  --color-signal-dim: var(--signal-dim);
+  --color-deep: var(--deep);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-hairline: var(--hairline);
+
+  --color-chart-1: var(--signal);
+  --color-chart-2: var(--signal-dim);
+  --color-chart-3: var(--unknown);
+  --color-chart-4: var(--caution);
+  --color-chart-5: var(--danger);
+
+  --color-sidebar: var(--surface);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-primary: var(--signal);
+  --color-sidebar-primary-foreground: var(--deep);
+  --color-sidebar-accent: var(--surface-raised);
+  --color-sidebar-accent-foreground: var(--foreground);
+  --color-sidebar-border: var(--hairline);
+  --color-sidebar-ring: var(--ring);
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-quint: cubic-bezier(0.83, 0, 0.17, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+:root {
+  --radius: 0.75rem;
+
+  /*
+   * Official ShieldOne palette.
+   * #05070A near-black · #0A1931 deep navy · #1A3D63 panel navy
+   * #4A7FA7 steel blue (intelligence) · #B3CFE5 ice blue · #F6FAFD near white
+   */
+  --deep: oklch(0.09 0.011 262);
+  --background: oklch(0.185 0.043 262);
+  --foreground: oklch(0.977 0.005 250);
+  --surface: oklch(0.24 0.052 259);
+  --surface-raised: oklch(0.325 0.068 257);
+  --hairline: oklch(0.83 0.045 245 / 10%);
+
+  --card: oklch(0.24 0.052 259);
+  --card-foreground: oklch(0.977 0.005 250);
+  --popover: oklch(0.24 0.052 259);
+  --popover-foreground: oklch(0.977 0.005 250);
+
+  --signal: oklch(0.585 0.077 245);
+  --signal-dim: oklch(0.83 0.045 245);
+
+  --primary: oklch(0.325 0.068 257);
+  --primary-foreground: oklch(0.977 0.005 250);
+  --secondary: oklch(0.325 0.068 257);
+  --secondary-foreground: oklch(0.977 0.005 250);
+  --muted: oklch(0.28 0.058 258);
+  --muted-foreground: oklch(0.735 0.038 245);
+  --accent: oklch(0.36 0.07 255);
+  --accent-foreground: oklch(0.977 0.005 250);
+
+  --safe: oklch(0.74 0.15 155);
+  --safe-foreground: oklch(0.16 0.03 160);
+  --caution: oklch(0.8 0.14 80);
+  --caution-foreground: oklch(0.18 0.03 80);
+  --danger: oklch(0.63 0.19 25);
+  --danger-foreground: oklch(0.98 0.01 25);
+  --unknown: oklch(0.66 0.04 245);
+
+  --destructive: oklch(0.63 0.19 25);
+  --destructive-foreground: oklch(0.98 0.01 25);
+  --border: oklch(0.83 0.045 245 / 12%);
+  --input: oklch(0.83 0.045 245 / 16%);
+  --ring: oklch(0.585 0.077 245 / 60%);
+
+  --glass-blur: 18px;
+  --glass-tint: oklch(0.24 0.052 259 / 58%);
+  --glass-edge: oklch(0.83 0.045 245 / 12%);
+
+  --shadow-ambient: 0 1px 0 0 oklch(0.83 0.045 245 / 6%) inset;
+  --shadow-lifted:
+    0 24px 60px -26px oklch(0.05 0.01 262 / 85%), 0 1px 0 0 oklch(0.83 0.045 245 / 7%) inset;
+  --shadow-signal:
+    0 0 0 1px oklch(0.585 0.077 245 / 30%), 0 18px 44px -26px oklch(0.05 0.01 262 / 80%);
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--color-deep);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01" on, "cv01" on;
+  }
+
+  ::selection {
+    background: var(--color-signal);
+    color: var(--color-deep);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+@utility glass {
+  background: var(--glass-tint);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--shadow-lifted);
+}
+
+@utility display-xl {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(2.75rem, 9vw, 8.5rem);
+  line-height: 0.92;
+  letter-spacing: -0.035em;
+}
+
+@utility display-lg {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(2.25rem, 6vw, 5rem);
+  line-height: 0.96;
+  letter-spacing: -0.03em;
+}
+
+@utility display-md {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(1.75rem, 3.4vw, 2.9rem);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+}
+
+@utility label-mono {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+
+@utility grain {
+  position: relative;
+}
+
+@utility grain-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.42'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  opacity: 0.14;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,18 @@
+[
+  { "keyword": "account blocked", "weight": 16, "category": "fear", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "account suspended", "weight": 16, "category": "fear", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "account frozen", "weight": 16, "category": "fear", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "legal action", "weight": 18, "category": "fear", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "arrest", "weight": 20, "category": "fear", "severity": "critical", "language": "en", "source": "shieldone" },
+  { "keyword": "fine of", "weight": 14, "category": "fear", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "blacklist", "weight": 14, "category": "fear", "severity": "high", "language": "en", "source": "shieldone" },
+  { "keyword": "kyc pending", "weight": 14, "category": "fear", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "kyc expired", "weight": 14, "category": "fear", "severity": "medium", "language": "en", "source": "shieldone" },
+  { "keyword": "warrant", "weight": 20, "category": "fear", "severity": "critical", "language": "en", "source": "osint" },
+  { "keyword": "police case", "weight": 18, "category": "fear", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "tax notice", "weight": 14, "category": "fear", "severity": "high", "language": "en", "source": "osint" },
+  { "keyword": "giraftar", "weight": 20, "category": "fear", "severity": "critical", "language": "hi", "source": "shieldone" },
+  { "keyword": "kanuni karwahi", "weight": 18, "category": "fear", "severity": "high", "language": "hi", "source": "shieldone" },
+  { "keyword": "khata band", "weight": 16, "category": "fear", "severity": "high", "language": "hi", "source": "shieldone" },
+  { "keyword": "jurmana", "weight": 14, "category": "fear", "severity": "high", "language": "hi", "source": "shieldone" }
+]
