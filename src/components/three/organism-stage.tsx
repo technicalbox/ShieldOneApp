@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from "react";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
 
 const OrganismCanvas = lazy(() => import("./organism-canvas"));
 
@@ -24,9 +25,11 @@ export function OrganismStage() {
       <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_18%,color-mix(in_oklab,var(--signal)_14%,transparent),transparent_62%)]" />
       <div className="absolute inset-0">
         {mounted ? (
-          <Suspense fallback={null}>
-            <OrganismCanvas />
-          </Suspense>
+          <ErrorBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <OrganismCanvas />
+            </Suspense>
+          </ErrorBoundary>
         ) : null}
       </div>
       <div className="absolute inset-0 bg-[radial-gradient(90%_70%_at_50%_50%,transparent_35%,var(--deep)_92%)]" />

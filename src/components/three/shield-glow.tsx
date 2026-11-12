@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { usePrefersReducedMotion } from "@/lib/motion/use-reduced-motion";
 import { isNativePlatform } from "@/lib/platform/platform";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
 
 /**
  * A compact, self-contained 3D particle shield for non-landing surfaces.
@@ -143,15 +144,17 @@ export function ShieldGlow({ count = 1200, className }: ShieldGlowProps) {
       className={`pointer-events-none absolute inset-0 overflow-hidden ${className ?? ""}`}
     >
       <div className="absolute inset-0 bg-[radial-gradient(100%_70%_at_50%_30%,color-mix(in_oklab,var(--signal)_12%,transparent),transparent_60%)]" />
-      <Canvas
-        dpr={isNative ? 1 : [1, 1.5]}
-        gl={{ antialias: false, alpha: true, powerPreference: isNative ? "default" : "high-performance" }}
-        camera={{ position: [0, 0, 4.2], fov: 42 }}
-        frameloop={frameloop}
-        style={{ width: "100%", height: "100%" }}
-      >
-        <ShieldField count={effectiveCount} reduced={reduced} />
-      </Canvas>
+      <ErrorBoundary fallback={null}>
+        <Canvas
+          dpr={isNative ? 1 : [1, 1.5]}
+          gl={{ antialias: false, alpha: true, powerPreference: isNative ? "default" : "high-performance" }}
+          camera={{ position: [0, 0, 4.2], fov: 42 }}
+          frameloop={frameloop}
+          style={{ width: "100%", height: "100%" }}
+        >
+          <ShieldField count={effectiveCount} reduced={reduced} />
+        </Canvas>
+      </ErrorBoundary>
       <div className="absolute inset-0 bg-[radial-gradient(80%_60%_at_50%_50%,transparent_40%,var(--deep)_90%)]" />
     </div>
   );
