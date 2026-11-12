@@ -1,6 +1,7 @@
 import { auth, db } from "@/lib/firebase/client";
 import { collection, doc, runTransaction } from "firebase/firestore";
 import type { ScanRequest, ScanStreamEvent } from "@/lib/scan/types";
+import { resolveApiUrl } from "@/lib/platform/api-base";
 
 function normalizeEntity(type: string, value: string): string {
   if (type === "url" || type === "domain") {
@@ -29,7 +30,18 @@ export async function streamScan(
   };
   if (signal) init.signal = signal;
 
-  const response = await fetch("/api/scan/stream", init);
+  let response: Response;
+  try {
+    response = await fetch(resolveApiUrl("/api/scan/stream"), init);
+  } catch (err: unknown) {
+    if (signal?.aborted) {
+      throw new Error("Scan was cancelled.");
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Network connection failed (${message}). Check your internet connection and try again.`
+    );
+  }
 
   if (!response.ok || !response.body) {
     if (response.status === 401) throw new Error("Your session expired. Sign in again.");

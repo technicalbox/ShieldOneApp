@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useNavigate, createFileRoute, redirect } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { MoveRight } from "lucide-react";
@@ -6,12 +6,11 @@ import { OriginButton } from "@/components/ui/origin-button";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signInWithPopup,
-  GoogleAuthProvider,
 } from "firebase/auth";
 import { auth } from "@/lib/firebase/client";
 import { friendlyAuthError } from "@/lib/auth/errors";
 import { OrganismStage } from "@/components/three/organism-stage";
+import { signInWithGoogle, checkRedirectAuth } from "@/lib/auth/google-auth";
 
 const SAFE_REDIRECT = /^\/[A-Za-z0-9\-._~/]*$/;
 
@@ -54,6 +53,14 @@ function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
 
+  useEffect(() => {
+    checkRedirectAuth().then((cred) => {
+      if (cred?.user) {
+        navigate({ to: destination, replace: true });
+      }
+    });
+  }, [destination, navigate]);
+
   const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
@@ -86,9 +93,10 @@ function AuthPage() {
     setError(null);
     setGooglePending(true);
     try {
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-      navigate({ to: destination, replace: true });
+      const res = await signInWithGoogle();
+      if (res || auth.currentUser) {
+        navigate({ to: destination, replace: true });
+      }
     } catch (err: any) {
       setError(friendlyAuthError(err));
       setGooglePending(false);

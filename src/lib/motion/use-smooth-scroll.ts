@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import Lenis from "lenis";
 import { useExperienceStore } from "@/stores/experience-store";
 import { usePrefersReducedMotion } from "./use-reduced-motion";
+import { isNativePlatform } from "@/lib/platform/platform";
 
 /**
  * Owns smooth scrolling for the cinematic surfaces and publishes a single
@@ -12,7 +13,7 @@ export function useSmoothScroll() {
   const setProgress = useExperienceStore((s) => s.setProgress);
 
   useEffect(() => {
-    if (reduced) {
+    if (reduced || isNativePlatform()) {
       const onScroll = () => {
         const max = document.body.scrollHeight - window.innerHeight;
         setProgress(max > 0 ? window.scrollY / max : 0);

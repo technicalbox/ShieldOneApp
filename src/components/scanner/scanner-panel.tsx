@@ -1,9 +1,11 @@
 import { useCallback, useRef, useState } from "react";
 import jsQR from "jsqr";
-import { FileImage, Link2, QrCode, ScanLine, Upload, X } from "lucide-react";
+import { Camera, FileImage, Link2, QrCode, ScanLine, Upload, X } from "lucide-react";
 import { Action } from "@/components/primitives/action";
 import { cn } from "@/lib/utils";
 import type { ScanInputType, ScanRequest } from "@/lib/scan/types";
+import { isNativePlatform } from "@/lib/platform/platform";
+import { capturePhotoFromCamera } from "@/lib/platform/camera";
 
 const MODES: Array<{
   id: ScanInputType;
@@ -30,13 +32,40 @@ type ScannerPanelProps = {
   onReset: () => void;
 };
 
+async function downscaleAndOptimizeImage(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1600;
+      if (img.width <= maxDim && img.height <= maxDim && dataUrl.length < 1_500_000) {
+        resolve(dataUrl);
+        return;
+      }
+      const scale = Math.min(maxDim / img.width, maxDim / img.height, 1);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 async function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
+  const rawData = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(new Error("That image could not be read."));
     reader.readAsDataURL(file);
   });
+  return downscaleAndOptimizeImage(rawData);
 }
 
 async function decodeQr(dataUrl: string): Promise<string | null> {
@@ -118,6 +147,34 @@ export function ScannerPanel({
     },
     [mode],
   );
+
+  const handleCamera = useCallback(async () => {
+    setError(null);
+    try {
+      const result = await capturePhotoFromCamera();
+      if (!result) return;
+      const optimized = await downscaleAndOptimizeImage(result.dataUrl);
+      setImageDataUrl(optimized);
+      setImageName(result.name);
+
+      if (mode === "qr") {
+        try {
+          const value = await decodeQr(optimized);
+          if (!value) {
+            setDecoded(null);
+            setError("No QR code was detected in the captured photo.");
+            return;
+          }
+          setDecoded(value);
+        } catch {
+          setError("That QR photo could not be decoded.");
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+    }
+  }, [mode]);
 
   const submit = () => {
     setError(null);
@@ -305,15 +362,30 @@ export function ScannerPanel({
                 className="sr-only"
                 onChange={(e) => void handleFile(e.target.files?.[0])}
               />
-              <Action
-                variant="glass"
-                size="sm"
-                type="button"
-                disabled={running}
-                onClick={() => fileRef.current?.click()}
-              >
-                Choose a file
-              </Action>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {isNativePlatform() ? (
+                  <Action
+                    variant="signal"
+                    size="sm"
+                    type="button"
+                    disabled={running}
+                    onClick={() => void handleCamera()}
+                    className="flex items-center gap-1.5"
+                  >
+                    <Camera className="size-4" aria-hidden />
+                    Take photo
+                  </Action>
+                ) : null}
+                <Action
+                  variant="glass"
+                  size="sm"
+                  type="button"
+                  disabled={running}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  Choose a file
+                </Action>
+              </div>
             </div>
 
             {mode === "qr" && decoded ? (

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ShieldOne</string>
+    <string name="title_activity_main">ShieldOne</string>
+    <string name="package_name">com.shieldone.app</string>
+    <string name="custom_url_scheme">com.shieldone.app</string>
+</resources>

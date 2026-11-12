@@ -1,7 +1,8 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { usePrefersReducedMotion } from "@/lib/motion/use-reduced-motion";
+import { isNativePlatform } from "@/lib/platform/platform";
 
 /**
  * A compact, self-contained 3D particle shield for non-landing surfaces.
@@ -121,6 +122,20 @@ type ShieldGlowProps = {
  */
 export function ShieldGlow({ count = 1200, className }: ShieldGlowProps) {
   const reduced = usePrefersReducedMotion();
+  const isNative = isNativePlatform();
+  const [isVisible, setIsVisible] = useState(
+    typeof document !== "undefined" ? !document.hidden : true
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const handleVisibility = () => setIsVisible(!document.hidden);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
+
+  const effectiveCount = isNative ? Math.min(count, 480) : count;
+  const frameloop = !isVisible ? "never" : reduced ? "demand" : "always";
 
   return (
     <div
@@ -129,13 +144,13 @@ export function ShieldGlow({ count = 1200, className }: ShieldGlowProps) {
     >
       <div className="absolute inset-0 bg-[radial-gradient(100%_70%_at_50%_30%,color-mix(in_oklab,var(--signal)_12%,transparent),transparent_60%)]" />
       <Canvas
-        dpr={[1, 1.5]}
-        gl={{ antialias: false, alpha: true, powerPreference: "high-performance" }}
+        dpr={isNative ? 1 : [1, 1.5]}
+        gl={{ antialias: false, alpha: true, powerPreference: isNative ? "default" : "high-performance" }}
         camera={{ position: [0, 0, 4.2], fov: 42 }}
-        frameloop={reduced ? "demand" : "always"}
+        frameloop={frameloop}
         style={{ width: "100%", height: "100%" }}
       >
-        <ShieldField count={count} reduced={reduced} />
+        <ShieldField count={effectiveCount} reduced={reduced} />
       </Canvas>
       <div className="absolute inset-0 bg-[radial-gradient(80%_60%_at_50%_50%,transparent_40%,var(--deep)_90%)]" />
     </div>

@@ -7,6 +7,9 @@
     "dev": "vite dev",
     "build": "vite build",
     "build:dev": "vite build --mode development",
+    "build:android": "vite build --config vite.config.android.ts",
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android",
     "preview": "vite preview",
     "test": "vitest",
     "lint": "eslint .",
@@ -14,6 +17,10 @@
     "compile-db": "tsx src/server/intelligence/data/compile-db.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.0",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/camera": "^8.2.6",
+    "@capacitor/core": "^8.6.0",
     "@google/genai": "^2.15.0",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
@@ -72,6 +79,7 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.0",
     "@eslint/js": "^9.32.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.16.5",
