@@ -538,3 +538,4 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
  * Singleton client-side intelligence store instance.
  */
 export const clientIntelligenceStore = new ClientIntelligenceStore();
+
