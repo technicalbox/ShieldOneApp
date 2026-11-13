@@ -10,12 +10,86 @@ function normalizeEntity(type: string, value: string): string {
   return value.toLowerCase();
 }
 
+type ClientScanCacheEntry = {
+  report: any;
+  cachedAt: number;
+};
+
+const CLIENT_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes TTL for device-local cache
+const memoryScanCache = new Map<string, ClientScanCacheEntry>();
+
+function getClientCacheKey(request: ScanRequest): string {
+  const parts = [request.inputType || "text", request.url || "", request.text || ""];
+  return "shieldone_scan_cache_" + parts.join("::");
+}
+
+function getCachedScan(key: string): any | null {
+  const mem = memoryScanCache.get(key);
+  const now = Date.now();
+  if (mem && now - mem.cachedAt < CLIENT_CACHE_TTL_MS) {
+    return mem.report;
+  }
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      const item = localStorage.getItem(key);
+      if (item) {
+        const parsed = JSON.parse(item) as ClientScanCacheEntry;
+        if (now - parsed.cachedAt < CLIENT_CACHE_TTL_MS) {
+          memoryScanCache.set(key, parsed);
+          return parsed.report;
+        } else {
+          localStorage.removeItem(key);
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+function setCachedScan(key: string, report: any): void {
+  const entry: ClientScanCacheEntry = { report, cachedAt: Date.now() };
+  memoryScanCache.set(key, entry);
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      localStorage.setItem(key, JSON.stringify(entry));
+    } catch {}
+  }
+}
+
 /** Streams the live pipeline from the server, one event per stage. */
 export async function streamScan(
   request: ScanRequest,
   onEvent: (event: ScanStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
+  // --- LAYER 1: Device-Local Scan Cache Check ---
+  const cacheKey = getClientCacheKey(request);
+  const cachedReport = (request as any).forceFresh ? null : getCachedScan(cacheKey);
+  if (cachedReport) {
+    onEvent({
+      type: "stage",
+      stage: {
+        id: "input",
+        label: "Device-local cache",
+        status: "done",
+        headline: "Instant match in local cache",
+        durationMs: 1,
+        facts: []
+      }
+    });
+    onEvent({
+      type: "report",
+      report: {
+        ...cachedReport,
+        limitations: [
+          ...(cachedReport.limitations || []),
+          "Served from device-local cache."
+        ]
+      }
+    });
+    return;
+  }
+
   const user = auth.currentUser;
   if (!user) throw new Error("Your session expired. Sign in again to run a scan.");
   const token = await user.getIdToken();
@@ -82,6 +156,7 @@ export async function streamScan(
           const event = JSON.parse(line.slice(6)) as ScanStreamEvent;
           
           if (event.type === "report") {
+            setCachedScan(cacheKey, event.report);
             // Write the scan result to Firestore from the client using the authenticated session
             const report = event.report;
             const scanRef = doc(db, "users", user.uid, "scans", report.id!);

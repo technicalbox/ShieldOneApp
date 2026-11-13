@@ -151,9 +151,9 @@ const RULES: Rule[] = [
   {
     id: "raw-ip",
     label: "Raw IP address link",
-    severity: "high",
+    severity: "medium",
     kind: "confirmed",
-    detail: "Legitimate services use domain names, not bare IP addresses.",
+    detail: "Legitimate web services use domain names, not bare IP addresses.",
     re: /https?:\/\/\d{1,3}(?:\.\d{1,3}){3}\S*/gi,
   },
 ];

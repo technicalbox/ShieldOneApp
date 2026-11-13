@@ -1,0 +1,17 @@
+[
+  { "domain": "wikipedia.org", "category": "reference", "confidence": 98 },
+  { "domain": "en.wikipedia.org", "category": "reference", "confidence": 98 },
+  { "domain": "google.com", "category": "search_engine", "confidence": 99 },
+  { "domain": "github.com", "category": "developer_platform", "confidence": 99 },
+  { "domain": "microsoft.com", "category": "technology", "confidence": 99 },
+  { "domain": "apple.com", "category": "technology", "confidence": 99 },
+  { "domain": "amazon.com", "category": "ecommerce", "confidence": 95 },
+  { "domain": "cloudflare.com", "category": "infrastructure", "confidence": 99 },
+  { "domain": "mozilla.org", "category": "software", "confidence": 99 },
+  { "domain": "nih.gov", "category": "government", "confidence": 99 },
+  { "domain": "gov.in", "category": "government", "confidence": 99 },
+  { "domain": "who.int", "category": "international_org", "confidence": 99 },
+  { "domain": "stackexchange.com", "category": "developer_platform", "confidence": 98 },
+  { "domain": "stackoverflow.com", "category": "developer_platform", "confidence": 98 }
+]
+

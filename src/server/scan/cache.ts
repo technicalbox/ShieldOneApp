@@ -6,12 +6,23 @@ export function generateHash(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex");
 }
 
+// Cache TTL: 6 hours. After 6 hours, re-scan to detect altered or newly compromised entities.
+const SERVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
 export async function checkScanCache(hash: string): Promise<any | null> {
   try {
     const cacheRef = doc(db, "scans_cache", hash);
     const snap = await getDoc(cacheRef);
     if (snap.exists()) {
       const data = snap.data();
+
+      // Check TTL expiration
+      if (data.created_at) {
+        const age = Date.now() - new Date(data.created_at).getTime();
+        if (age > SERVER_CACHE_TTL_MS) {
+          return null; // Expired cache entry
+        }
+      }
       
       // Asynchronously update last_accessed timestamp (fire-and-forget)
       setDoc(cacheRef, { last_accessed: new Date().toISOString() }, { merge: true }).catch(() => {});

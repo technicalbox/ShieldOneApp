@@ -17,6 +17,7 @@ const datasets = {
   phishing: JSON.parse(fs.readFileSync(path.join(__dirname, "keywords", "phishing.json"), "utf8")),
   banking: JSON.parse(fs.readFileSync(path.join(__dirname, "keywords", "banking.json"), "utf8")),
   suspicious_tlds: JSON.parse(fs.readFileSync(path.join(__dirname, "domains", "suspicious_tlds.json"), "utf8")),
+  trusted_domains: JSON.parse(fs.readFileSync(path.join(__dirname, "domains", "trusted_domains.json"), "utf8")),
 };
 
 console.log(`Compiling Local Intelligence Database into ${DB_PATH}...`);
@@ -96,6 +97,30 @@ const insertManyTlds = db.transaction((tlds) => {
 });
 insertManyTlds(datasets.suspicious_tlds);
 console.log(`Inserted ${tldCount} TLDs.`);
+
+// --- 3. Trusted Domains Table ---
+db.exec(`
+  CREATE TABLE trusted_domains (
+    domain TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    confidence INTEGER NOT NULL
+  );
+`);
+
+const insertTrustedDomain = db.prepare(`
+  INSERT INTO trusted_domains (domain, category, confidence)
+  VALUES (@domain, @category, @confidence)
+`);
+
+let tdCount = 0;
+const insertManyTrusted = db.transaction((domains) => {
+  for (const d of domains) {
+    insertTrustedDomain.run(d);
+    tdCount++;
+  }
+});
+insertManyTrusted(datasets.trusted_domains);
+console.log(`Inserted ${tdCount} trusted domains.`);
 
 // Close the DB
 db.close();

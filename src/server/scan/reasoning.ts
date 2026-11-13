@@ -109,6 +109,25 @@ Reply with JSON only, matching this shape:
 
 import { compressInputText, truncateForAi } from "../ai";
 
+/**
+ * Strips or redacts sensitive Personally Identifiable Information (PII)
+ * before any text is transmitted to external AI APIs.
+ */
+export function sanitizePii(text: string): string {
+  if (!text) return text;
+  return text
+    // Email addresses
+    .replace(/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/g, "[REDACTED_EMAIL]")
+    // Phone numbers (international, US, and 10-digit Indian numbers)
+    .replace(/(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, "[REDACTED_PHONE]")
+    // OTPs, PINs, Verification codes
+    .replace(/\b(?:otp|code|pin|password|passcode)(?:\s+(?:is|:|=))?[:\s\-–—]+([0-9]{4,8})\b/gi, (match, code) => {
+      return match.replace(code, "[REDACTED_OTP]");
+    })
+    // Credit card / Bank account digits (12-19 digits)
+    .replace(/\b(?:\d[ -]*?){13,19}\b/g, "[REDACTED_ACCOUNT_NUMBER]");
+}
+
 export async function runReasoningStage(input: {
   normalized: NormalizedInput;
   ocr: OcrOutput;
@@ -124,7 +143,9 @@ export async function runReasoningStage(input: {
     .filter(Boolean)
     .join("\n\n");
 
-  const optimizedContent = truncateForAi(compressInputText(content));
+  // Sanitize PII before sending to external model
+  const sanitizedContent = sanitizePii(content);
+  const optimizedContent = truncateForAi(compressInputText(sanitizedContent));
 
   const detected =
     input.indicators.indicators.length > 0
@@ -189,37 +210,42 @@ Analyse this for the person who received it. Explain why, quote the exact words 
   
   if (!parsedData) {
     console.error("All AI reasoning retries failed. Calculating deterministic fallback from local indicators.");
-    const errorMsg = lastError?.message || "AI service rate limited";
+    const errorMsg = lastError?.message || "AI service unavailable";
 
     let fallbackVerdict: "safe" | "suspicious" | "fraud" | "unknown" = "suspicious";
     let fallbackLabel = "Suspicious Content (Deterministic)";
-    let fallbackConfidence = Math.min(90, Math.max(55, input.indicators.pressure));
+    let fallbackConfidence = Math.min(90, Math.max(50, input.indicators.pressure));
 
+    // CRITICAL: Unknown content with 0 indicators must NEVER default to "safe" when AI fails
     if (input.indicators.indicators.length === 0) {
-      fallbackVerdict = "safe";
-      fallbackLabel = "No Known Indicators";
-      fallbackConfidence = 70;
-    } else if (input.indicators.pressure >= 20 || input.indicators.indicators.some(i => i.severity === "high" || i.severity === "critical")) {
+      fallbackVerdict = "unknown";
+      fallbackLabel = "Unverified / Insufficient Evidence";
+      fallbackConfidence = 35;
+    } else if (
+      input.indicators.pressure >= 20 ||
+      input.indicators.indicators.some((i) => i.severity === "high" || i.severity === "critical")
+    ) {
       fallbackVerdict = "fraud";
       fallbackLabel = "High Risk Threat (Deterministic)";
       fallbackConfidence = Math.min(95, 75 + input.indicators.pressure / 4);
     }
 
-    const fallbackEvidence = input.indicators.indicators.map(i => ({
+    const fallbackEvidence = input.indicators.indicators.map((i) => ({
       quote: i.matches[0] || i.label,
       tactic: i.kind,
       explanation: i.detail,
       severity: i.severity,
-      kind: i.kind
+      kind: i.kind,
     }));
 
     if (fallbackEvidence.length === 0) {
       fallbackEvidence.push({
-        quote: "No specific phrases matched",
-        tactic: "heuristics",
-        explanation: "No known phishing patterns were matched in the deterministic rules.",
+        quote: "No deterministic patterns matched",
+        tactic: "insufficient_evidence",
+        explanation:
+          "No known phishing or fraud indicators were detected in local intelligence, but external AI verification was unavailable. Do not assume this content is safe without independent confirmation.",
         severity: "info" as any,
-        kind: "suspicious" as any
+        kind: "missing" as any,
       });
     }
 
@@ -227,24 +253,46 @@ Analyse this for the person who received it. Explain why, quote the exact words 
       verdict: fallbackVerdict,
       verdictLabel: fallbackLabel,
       confidence: Math.round(fallbackConfidence),
-      summary: `Analyzed deterministically via ShieldOne Local Intelligence DB (${input.indicators.indicators.length} indicator(s) matched). Note: AI model was unavailable (${errorMsg}).`,
+      summary:
+        input.indicators.indicators.length === 0
+          ? `This content could not be verified by external AI analysis (${errorMsg}). No known threat signatures matched locally, but insufficient evidence exists to guarantee safety.`
+          : `Analyzed deterministically via ShieldOne Local Intelligence DB (${input.indicators.indicators.length} indicator(s) matched). Note: AI reasoning was unavailable (${errorMsg}).`,
       evidence: fallbackEvidence,
       reasoning: [
-        { step: "Local Rule Engine", detail: `Matched ${input.indicators.indicators.length} pattern(s) in local threat database.` },
-        { step: "Deterministic Scoring", detail: `Assigned ${fallbackConfidence}% confidence based on indicator pressure score (${input.indicators.pressure}).` },
-        { step: "AI Status", detail: `AI reasoning was bypassed/failed: ${errorMsg}` }
+        {
+          step: "Local Rule Engine",
+          detail: `Matched ${input.indicators.indicators.length} pattern(s) in local threat database.`,
+        },
+        {
+          step: "Deterministic Scoring",
+          detail: `Assigned ${Math.round(fallbackConfidence)}% confidence based on indicator pressure score (${input.indicators.pressure}).`,
+        },
+        { step: "AI Status", detail: `AI reasoning was bypassed/failed: ${errorMsg}` },
       ],
       recommendation: [
-        "Do not click on unverified short links (e.g. bit.ly, tinyurl).",
+        "Do not click on unverified links or provide credentials.",
         "Verify the sender through an independent official channel.",
-        "Never enter credentials or OTPs on non-official websites."
+        "Never share OTPs, passwords, or personal identity documents.",
       ],
       limitations: [
-        "Full generative AI explanation was unavailable; this verdict relies on deterministic rules."
-      ]
+        "Full generative AI explanation was unavailable; this verdict relies strictly on deterministic rules.",
+        "Unknown content without matching threat signatures is never assumed safe.",
+      ],
     } as any;
     usedFallback = true;
   } else {
+    // Integrity Guard: AI cannot downgrade confirmed high/critical deterministic indicators to "safe"
+    const hasConfirmedThreat = input.indicators.indicators.some(
+      (i) => i.severity === "critical" || (i.kind === "confirmed" && i.severity === "high")
+    );
+    if (hasConfirmedThreat && (parsedData.verdict === "safe" || parsedData.confidence < 50)) {
+      console.warn("Safety guard: Overriding AI 'safe' verdict due to confirmed deterministic threat indicators.");
+      parsedData.verdict = "suspicious";
+      parsedData.verdictLabel = "Suspicious Content (Deterministic Threat)";
+      parsedData.confidence = Math.max(parsedData.confidence, 75);
+      parsedData.limitations = parsedData.limitations || [];
+      parsedData.limitations.push("AI classified content as safe, but deterministic threat rules detected confirmed high-risk indicators.");
+    }
     data = parsedData;
   }
 

@@ -105,6 +105,7 @@ export function useSubmitReport() {
       const reportsRef = collection(db, "reports");
       const docRef = await addDoc(reportsRef, {
         ...input,
+        user_id: input.reporter_id, // Satisfies firestore.rules request.resource.data.user_id == request.auth.uid
         created_at: new Date().toISOString(),
         status: "pending",
         upvotes: 0,

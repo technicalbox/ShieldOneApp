@@ -37,6 +37,12 @@ export type TldMatch = {
   notes: string;
 };
 
+export type TrustedDomainMatch = {
+  domain: string;
+  category: string;
+  confidence: number;
+};
+
 /**
  * Fast in-memory caching of keywords so we don't need to do a DB 
  * round-trip for every single scan.
@@ -44,6 +50,7 @@ export type TldMatch = {
  */
 let keywordCache: KeywordMatch[] | null = null;
 let tldCache: Map<string, TldMatch> | null = null;
+let trustedCache: Map<string, TrustedDomainMatch> | null = null;
 
 function loadKeywords(): KeywordMatch[] {
   if (!keywordCache) {
@@ -99,4 +106,59 @@ export function findKeywordsInText(text: string): KeywordMatch[] {
 export function checkSuspiciousTld(tld: string): TldMatch | null {
   const tlds = loadTlds();
   return tlds.get(tld.toLowerCase()) || null;
+}
+
+function loadTrustedDomains(): Map<string, TrustedDomainMatch> {
+  if (!trustedCache) {
+    const database = getDb();
+    const stmt = database.prepare("SELECT * FROM trusted_domains");
+    const rows = stmt.all() as TrustedDomainMatch[];
+    trustedCache = new Map();
+    for (const row of rows) {
+      trustedCache.set(row.domain.toLowerCase(), row);
+    }
+  }
+  return trustedCache;
+}
+
+/**
+ * Checks if a given hostname belongs to a known trusted domain.
+ * Strictly rejects lookalikes, non-ASCII characters, and punycode "xn--".
+ */
+export function checkTrustedDomain(hostname: string): TrustedDomainMatch | null {
+  const trusted = loadTrustedDomains();
+  const lowerHost = hostname.toLowerCase().replace(/^www\./, "").split("/")[0].split(":")[0];
+  
+  // 1. Strictly reject Internationalized Domain Names (IDN) / punycode lookalikes
+  if (/[^\x00-\x7F]/.test(lowerHost) || lowerHost.startsWith("xn--") || lowerHost.includes(".xn--")) {
+    return null;
+  }
+
+  // Exact match
+  if (trusted.has(lowerHost)) {
+    return trusted.get(lowerHost)!;
+  }
+  
+  // Check apex domain (e.g. en.wikipedia.org -> wikipedia.org)
+  const parts = lowerHost.split(".");
+  if (parts.length > 2) {
+    // Avoid treating multi-part public suffixes (e.g. .gov.in, .co.uk) as individual organization apexes
+    const publicSuffixes = ["gov.in", "nic.in", "co.uk", "ac.uk", "gov.uk", "com.au", "co.in"];
+    const lastTwo = parts.slice(-2).join(".");
+    if (publicSuffixes.includes(lastTwo)) {
+      // Must match 3 parts (e.g. uidai.gov.in)
+      const apex3 = parts.slice(-3).join(".");
+      if (trusted.has(apex3)) {
+        return trusted.get(apex3)!;
+      }
+      return null;
+    }
+
+    const apex = parts.slice(-2).join(".");
+    if (trusted.has(apex)) {
+      return trusted.get(apex)!;
+    }
+  }
+  
+  return null;
 }

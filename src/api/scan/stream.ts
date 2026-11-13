@@ -154,9 +154,9 @@ export default async function POST(request: Request) {
           imageDataUrl: body.imageDataUrl
         };
         
-        // 1. Persistent Deduplication Cache
+        // 1. Persistent Deduplication Cache (Checked unless forceFresh is requested)
         const cacheHash = generateHash((requestPayload.text || "") + (requestPayload.url || "") + (requestPayload.imageDataUrl || ""));
-        const cachedReport = await checkScanCache(cacheHash);
+        const cachedReport = body.forceFresh ? null : await checkScanCache(cacheHash);
         
         if (cachedReport) {
           send({ type: "report", report: cachedReport });
@@ -197,7 +197,10 @@ export default async function POST(request: Request) {
         ]);
 
         // --- DECISION ENGINE ---
-        const decision = runDecisionEngineStage(indicators, community, enrichment);
+        const decision = runDecisionEngineStage(indicators, community, enrichment, {
+          url: normalized.url,
+          text: combinedText,
+        });
         let reasoning: any;
         
         if (!decision.shouldContinue) {
