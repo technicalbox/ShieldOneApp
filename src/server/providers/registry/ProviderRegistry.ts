@@ -32,7 +32,8 @@ class ProviderRegistry {
     const results: Record<string, ThreatResult> = {};
     const promises = applicableProviders.map(async (provider) => {
       try {
-        const cacheRef = doc(collection(db, "enrichment_cache"), `${provider.id}_${value}`);
+        const safeKey = Buffer.from(value).toString("base64url");
+        const cacheRef = doc(collection(db, "enrichment_cache"), `${provider.id}_${safeKey}`);
         const cachedDoc = await getDoc(cacheRef);
 
         if (cachedDoc.exists()) {

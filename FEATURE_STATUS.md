@@ -19,3 +19,4 @@
 | **Android** | Standalone APK API routing | ✅ Verified | `getApiBaseUrl()` resolves to configured `VITE_API_BASE_URL` | Android builds route API calls to backend |
 | **Android** | Mobile SPA build | ✅ Verified | `npm run build:android` outputs clean static bundle to `dist/` | Build completed in 2.46s |
 | **Android** | Firebase Native plugin | ✅ Verified | Not needed for JS SDK; `google-services.json` cleanly skipped | Confirmed JS SDK runs directly in WebView |
+

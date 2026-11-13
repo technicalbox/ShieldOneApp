@@ -67,7 +67,7 @@ export default {
         }
       }
       
-      if (url.pathname === '/api/scan/stream' && request.method === 'POST') {
+      if (url.pathname === '/api/scan/stream' && (request.method === 'POST' || request.method === 'OPTIONS')) {
         try {
           return await postStream(request);
         } catch (err) {

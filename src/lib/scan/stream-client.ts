@@ -44,8 +44,23 @@ export async function streamScan(
   }
 
   if (!response.ok || !response.body) {
-    if (response.status === 401) throw new Error("Your session expired. Sign in again.");
-    throw new Error("The scanner is unavailable right now. Please try again.");
+    let errorDetail = "";
+    try {
+      const errJson = await response.json();
+      errorDetail = errJson.message || errJson.error || "";
+    } catch {
+      try {
+        errorDetail = await response.text();
+      } catch {}
+    }
+
+    if (response.status === 401) {
+      throw new Error(errorDetail || "Your session expired. Sign in again.");
+    }
+    if (response.status === 403) {
+      throw new Error(errorDetail || "Access denied. Insufficient permissions.");
+    }
+    throw new Error(errorDetail || `The scanner is unavailable right now (HTTP ${response.status}). Please try again.`);
   }
 
   const reader = response.body.getReader();
@@ -76,7 +91,8 @@ export async function streamScan(
               const entityDocs = [];
               for (const entity of entities) {
                 const normalizedVal = normalizeEntity(entity.type, entity.value);
-                const entityRef = doc(db, "threat_entities", normalizedVal);
+                const safeDocId = encodeURIComponent(normalizedVal).replace(/\//g, "_");
+                const entityRef = doc(db, "threat_entities", safeDocId);
                 const existingDoc = await transaction.get(entityRef);
                 entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
               }

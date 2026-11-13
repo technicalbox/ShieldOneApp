@@ -7,21 +7,19 @@ import { isNativePlatform } from "./platform";
  * Therefore, native Android builds route API calls to the deployed backend.
  */
 export function getApiBaseUrl(): string {
-  // 1. Explicitly configured API endpoint
-  const configuredUrl = import.meta.env.VITE_API_BASE_URL;
-  if (configuredUrl && typeof configuredUrl === "string" && configuredUrl.trim().length > 0) {
-    return configuredUrl.trim().replace(/\/+$/, "");
-  }
-
-  // 2. Native platform without explicit config: warn and use fallback
+  // Only native platforms (Android / iOS) require an absolute remote backend URL
   if (isNativePlatform()) {
+    const configuredUrl = import.meta.env.VITE_API_BASE_URL;
+    if (configuredUrl && typeof configuredUrl === "string" && configuredUrl.trim().length > 0) {
+      return configuredUrl.trim().replace(/\/+$/, "");
+    }
     console.warn(
       "[Platform] VITE_API_BASE_URL is not explicitly configured. Defaulting to production backend: https://shieldone.vercel.app"
     );
     return "https://shieldone.vercel.app";
   }
 
-  // 3. Web environment uses relative path
+  // Web environment (localhost or deployed web) always uses same-origin relative paths
   return "";
 }
 
