@@ -1,7 +1,9 @@
 import { auth, db } from "@/lib/firebase/client";
 import { collection, doc, runTransaction } from "firebase/firestore";
-import type { ScanRequest, ScanStreamEvent } from "@/lib/scan/types";
+import type { ScanReport, ScanRequest, ScanStreamEvent, StageTrace, Verdict } from "@/lib/scan/types";
 import { resolveApiUrl } from "@/lib/platform/api-base";
+import { scannerWorkerClient, ScannerWorkerClient, type WorkerScanResult } from "@/lib/workers";
+import { sanitizePii } from "@/lib/detector";
 
 function normalizeEntity(type: string, value: string): string {
   if (type === "url" || type === "domain") {
@@ -10,8 +12,45 @@ function normalizeEntity(type: string, value: string): string {
   return value.toLowerCase();
 }
 
+function extractClientEntities(text: string): { type: string; value: string }[] {
+  const entities: { type: string; value: string }[] = [];
+  const seen = new Set<string>();
+
+  const urlRegex = /https?:\/\/[^\s/$.?#].[^\s]*/gi;
+  const urls = text.match(urlRegex) || [];
+  for (const u of urls) {
+    const key = `url:${u.toLowerCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      entities.push({ type: "url", value: u });
+    }
+  }
+
+  const emailRegex = /[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/g;
+  const emails = text.match(emailRegex) || [];
+  for (const em of emails) {
+    const key = `email:${em.toLowerCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      entities.push({ type: "email", value: em });
+    }
+  }
+
+  const phoneRegex = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g;
+  const phones = text.match(phoneRegex) || [];
+  for (const p of phones) {
+    const key = `phone:${p.replace(/\s+/g, "")}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      entities.push({ type: "phone", value: p });
+    }
+  }
+
+  return entities;
+}
+
 type ClientScanCacheEntry = {
-  report: any;
+  report: ScanReport;
   cachedAt: number;
 };
 
@@ -23,7 +62,7 @@ function getClientCacheKey(request: ScanRequest): string {
   return "shieldone_scan_cache_" + parts.join("::");
 }
 
-function getCachedScan(key: string): any | null {
+function getCachedScan(key: string): ScanReport | null {
   const mem = memoryScanCache.get(key);
   const now = Date.now();
   if (mem && now - mem.cachedAt < CLIENT_CACHE_TTL_MS) {
@@ -46,7 +85,7 @@ function getCachedScan(key: string): any | null {
   return null;
 }
 
-function setCachedScan(key: string, report: any): void {
+function setCachedScan(key: string, report: ScanReport): void {
   const entry: ClientScanCacheEntry = { report, cachedAt: Date.now() };
   memoryScanCache.set(key, entry);
   if (typeof window !== "undefined" && window.localStorage) {
@@ -56,15 +95,282 @@ function setCachedScan(key: string, report: any): void {
   }
 }
 
-/** Streams the live pipeline from the server, one event per stage. */
+/**
+ * Saves scan report and aggregated entities to Firestore in the background.
+ */
+async function saveScanToFirestore(report: ScanReport, user: any): Promise<void> {
+  if (!user || !user.uid || !report.id) return;
+  try {
+    const scanRef = doc(db, "users", user.uid, "scans", report.id);
+    const entities = report.entities || [];
+
+    await runTransaction(db, async (transaction) => {
+      const entityDocs = [];
+      for (const entity of entities) {
+        const normalizedVal = normalizeEntity(entity.type, entity.value);
+        const safeDocId = encodeURIComponent(normalizedVal).replace(/\//g, "_");
+        const entityRef = doc(db, "threat_entities", safeDocId);
+        const existingDoc = await transaction.get(entityRef);
+        entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
+      }
+
+      const scanData = {
+        user_id: user.uid,
+        input_type: report.inputType,
+        verdict: report.verdict,
+        confidence: report.confidence,
+        input_preview: (report.inputText || "").slice(0, 4000),
+        summary: report.summary,
+        recommendation: report.recommendation,
+        limitations: report.limitations,
+        reasoning: report.reasoning,
+        stages: report.stages,
+        model: report.model,
+        created_at: report.createdAt,
+      };
+      transaction.set(scanRef, scanData);
+
+      const findings = (report.evidence || []).map((item: any) => {
+        const start = (report.inputText || "").toLowerCase().indexOf(item.quote.toLowerCase());
+        return {
+          scan_id: scanRef.id,
+          finding_type: item.kind,
+          label: item.tactic,
+          severity: item.severity,
+          evidence_span: item.quote,
+          explanation: item.explanation,
+          span_start: start >= 0 ? start : null,
+          span_end: start >= 0 ? start + item.quote.length : null,
+        };
+      });
+
+      for (const finding of findings) {
+        const findingRef = doc(collection(db, `users/${user.uid}/scans/${scanRef.id}/findings`));
+        transaction.set(findingRef, finding);
+      }
+
+      if (entities.length > 0) {
+        const riskIncrement = report.verdict === "fraud" ? 20 : report.verdict === "suspicious" ? 5 : 0;
+        for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
+          if (existingDoc.exists()) {
+            const existing = existingDoc.data()!;
+            transaction.update(entityRef, {
+              scan_count: (existing["scan_count"] || 0) + 1,
+              risk_score: Math.min(100, (existing["risk_score"] || 0) + riskIncrement),
+              last_seen: new Date().toISOString(),
+            });
+          } else {
+            transaction.set(entityRef, {
+              entity_type: entity.type,
+              entity_value: entity.value,
+              normalized_value: normalizedVal,
+              risk_score: riskIncrement,
+              scan_count: 1,
+              first_seen: new Date().toISOString(),
+              last_seen: new Date().toISOString(),
+            });
+          }
+        }
+      }
+    });
+  } catch (err) {
+    console.warn("Failed to save scan result to Firestore:", err);
+  }
+}
+
+function generateLocalDefinitiveReport(
+  request: ScanRequest,
+  workerResult: WorkerScanResult,
+  traces: StageTrace[]
+): ScanReport {
+  const scanId = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `local_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+  const combinedText = [workerResult.normalized.text, workerResult.normalized.url].filter(Boolean).join("\n\n");
+  const decision = workerResult.decision;
+
+  let verdict: Verdict = "unknown";
+  if (decision.verdict === "safe") {
+    verdict = "safe";
+  } else if (
+    decision.verdict === "phishing" ||
+    decision.verdict === "fraud" ||
+    decision.verdict === "malware"
+  ) {
+    verdict = "fraud";
+  } else if (decision.verdict === "spam") {
+    verdict = "suspicious";
+  }
+
+  const recommendations = verdict === "safe"
+    ? [
+        "Domain identity verified against ShieldOne local threat intelligence database.",
+        "Always verify that you remain on the authentic domain before entering login credentials or financial details.",
+      ]
+    : [
+        "Do not click links, open attachments, or share OTPs or credentials.",
+        "Block and report the sender immediately.",
+        "If you already submitted credentials or money, contact your bank or service provider immediately.",
+      ];
+
+  const limitations = [
+    "Resolved deterministically via ShieldOne device-local threat intelligence.",
+    "AI reasoning was bypassed due to high-confidence deterministic evidence.",
+  ];
+
+  return {
+    id: scanId,
+    inputType: (request.inputType || "text") as any,
+    inputText: combinedText,
+    url: workerResult.normalized.url,
+    verdict,
+    verdictLabel: decision.verdictLabel || (verdict === "safe" ? "Verified Legitimate Domain" : "High Risk Threat Pattern"),
+    confidence: decision.confidence || (verdict === "safe" ? 98 : 95),
+    summary: decision.summary || (verdict === "safe" ? "Verified authentic domain in local intelligence." : "High-risk threat pattern confirmed locally."),
+    evidence: (decision.evidence || []).map((e) => ({
+      quote: e.quote,
+      tactic: e.tactic,
+      explanation: e.explanation,
+      severity: e.severity as any,
+      kind: e.kind as any,
+    })),
+    reasoning: decision.reasoning || [],
+    recommendation: recommendations,
+    limitations,
+    stages: traces,
+    model: "ShieldOne Deterministic Engine (Local)",
+    createdAt: new Date().toISOString(),
+    entities: extractClientEntities(combinedText),
+  };
+}
+
+function generateOfflineReport(
+  request: ScanRequest,
+  workerResult: WorkerScanResult,
+  traces: StageTrace[]
+): ScanReport {
+  const scanId = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `offline_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+  const combinedText = [workerResult.normalized.text, workerResult.normalized.url].filter(Boolean).join("\n\n");
+  const hasIndicators = workerResult.indicators.indicators.length > 0;
+
+  const verdict: Verdict = hasIndicators ? "suspicious" : "unknown";
+  const verdictLabel = hasIndicators
+    ? "Potential Risk (Offline Analysis)"
+    : "Unverified (Offline Mode)";
+  const confidence = hasIndicators
+    ? Math.min(65, Math.max(40, workerResult.indicators.pressure || 45))
+    : 30;
+
+  const summary = hasIndicators
+    ? `ShieldOne detected ${workerResult.indicators.indicators.length} risk pattern(s) locally, but deep server-side and community verification is unavailable offline.`
+    : "No known threat signatures matched in local intelligence, but external threat intelligence and AI reasoning are unavailable offline. This content cannot be guaranteed safe.";
+
+  const evidence = hasIndicators
+    ? workerResult.indicators.indicators.map((i) => ({
+        quote: i.matches[0] || i.label,
+        tactic: i.kind,
+        explanation: i.detail,
+        severity: i.severity as any,
+        kind: i.kind as any,
+      }))
+    : [
+        {
+          quote: "No deterministic threat signatures matched",
+          tactic: "unverified_content",
+          explanation:
+            "No known threat patterns matched in local intelligence. Full threat verification requires community and external intelligence feeds.",
+          severity: "info" as any,
+          kind: "missing" as any,
+        },
+      ];
+
+  const limitations = [
+    "Offline mode: Community threat intelligence database could not be queried.",
+    "Offline mode: External reputation providers were unreachable.",
+    "Offline mode: Gemini AI reasoning was unavailable to evaluate ambiguous content.",
+    "ShieldOne gives you an informed judgement, never a guarantee. Unverified offline content should not be assumed safe.",
+  ];
+
+  const recommendations = [
+    "Connect to the internet and scan again for full community and AI verification.",
+    "Do not click unverified links, provide OTPs, or share financial credentials.",
+    "If this message claims to be from a financial institution or official service, verify via their authentic app or website.",
+  ];
+
+  return {
+    id: scanId,
+    inputType: (request.inputType || "text") as any,
+    inputText: combinedText,
+    url: workerResult.normalized.url,
+    verdict,
+    verdictLabel,
+    confidence,
+    summary,
+    evidence,
+    reasoning: [
+      {
+        step: "Local Threat Intelligence DB",
+        detail: `Evaluated input against local intelligence store. ${workerResult.indicators.indicators.length} indicator(s) matched.`,
+      },
+      {
+        step: "Network Status Check",
+        detail: "Device is offline. Server escalation and external reputation checks were skipped.",
+      },
+    ],
+    recommendation: recommendations,
+    limitations,
+    stages: traces,
+    model: "ShieldOne Offline Fallback (Local-First)",
+    createdAt: new Date().toISOString(),
+    entities: extractClientEntities(combinedText),
+  };
+}
+
+export type StreamScanOptions = {
+  signal?: AbortSignal;
+  isOffline?: boolean;
+  workerClient?: ScannerWorkerClient;
+};
+
+/**
+ * Streams live scan pipeline with priority:
+ * 1. Device-local scan cache
+ * 2. Device-local threat intelligence & portable deterministic rules (Web Worker)
+ * 3. Offline unresolved fallback (when disconnected)
+ * 4. Online server pipeline (Community intel, External reputation, Gemini AI fallback)
+ */
 export async function streamScan(
   request: ScanRequest,
   onEvent: (event: ScanStreamEvent) => void,
-  signal?: AbortSignal,
+  signalOrOptions?: AbortSignal | StreamScanOptions,
 ): Promise<void> {
+  let signal: AbortSignal | undefined;
+  let explicitOffline: boolean | undefined;
+  let customWorkerClient: ScannerWorkerClient | undefined;
+
+  if (signalOrOptions) {
+    if (signalOrOptions instanceof AbortSignal || "aborted" in signalOrOptions) {
+      signal = signalOrOptions as AbortSignal;
+    } else {
+      signal = signalOrOptions.signal;
+      explicitOffline = signalOrOptions.isOffline;
+      customWorkerClient = signalOrOptions.workerClient;
+    }
+  }
+
+  const isDeviceOffline = explicitOffline !== undefined
+    ? explicitOffline
+    : typeof navigator !== "undefined" && typeof navigator.onLine === "boolean"
+      ? !navigator.onLine
+      : false;
+
   // --- LAYER 1: Device-Local Scan Cache Check ---
   const cacheKey = getClientCacheKey(request);
-  const cachedReport = (request as any).forceFresh ? null : getCachedScan(cacheKey);
+  const cachedReport = request.forceFresh ? null : getCachedScan(cacheKey);
   if (cachedReport) {
     onEvent({
       type: "stage",
@@ -74,8 +380,8 @@ export async function streamScan(
         status: "done",
         headline: "Instant match in local cache",
         durationMs: 1,
-        facts: []
-      }
+        facts: [],
+      },
     });
     onEvent({
       type: "report",
@@ -83,16 +389,185 @@ export async function streamScan(
         ...cachedReport,
         limitations: [
           ...(cachedReport.limitations || []),
-          "Served from device-local cache."
-        ]
-      }
+          "Served from device-local cache.",
+        ],
+      },
     });
     return;
   }
 
+  if (signal?.aborted) {
+    throw new Error("Scan was cancelled.");
+  }
+
+  // --- LAYERS 2 & 3: Device-Local Threat Intelligence & Portable Deterministic Detector (via Web Worker) ---
+  const client = customWorkerClient || scannerWorkerClient;
+  let workerResult: WorkerScanResult;
+
+  try {
+    workerResult = await client.scan({
+      inputType: request.inputType,
+      text: request.text,
+      url: request.url,
+    });
+  } catch (err: any) {
+    console.warn("ScannerWorkerClient scan failed; executing via fallback:", err);
+    throw err;
+  }
+
+  if (signal?.aborted) {
+    throw new Error("Scan was cancelled.");
+  }
+
+  // Emit progress stages matching the UI pipeline contract
+  const inputTrace: StageTrace = {
+    id: "input",
+    label: "Input",
+    status: "done",
+    headline: "Input normalized",
+    durationMs: Math.max(1, Math.round(workerResult.executionTimeMs / 3)),
+    facts: [
+      `Characters: ${workerResult.normalized.characters}`,
+      `Type: ${workerResult.normalized.inputType}`,
+    ],
+  };
+  onEvent({ type: "stage", stage: inputTrace });
+
+  const langTrace: StageTrace = {
+    id: "language",
+    label: "Language",
+    status: "done",
+    headline: `Detected ${workerResult.language.name}`,
+    durationMs: 1,
+    facts: [
+      `Language: ${workerResult.language.name} (${workerResult.language.code})`,
+      `Script: ${workerResult.language.script}`,
+    ],
+  };
+  onEvent({ type: "stage", stage: langTrace });
+
+  const indCount = workerResult.indicators.indicators.length;
+  const indTrace: StageTrace = {
+    id: "indicators",
+    label: "Threat indicators",
+    status: "done",
+    headline: indCount > 0 ? `Found ${indCount} threat indicator(s)` : "No high-risk threat patterns matched locally",
+    durationMs: Math.max(1, Math.round(workerResult.executionTimeMs / 2)),
+    facts: workerResult.indicators.indicators.map((i) => `${i.label} (${i.severity})`),
+  };
+  onEvent({ type: "stage", stage: indTrace });
+
+  // Evaluate Deterministic Decision
+  if (!workerResult.decision.shouldContinue) {
+    // --- HIGH-CONFIDENCE DETERMINISTIC VERDICT (Bypasses Server & AI) ---
+    const reasoningTrace: StageTrace = {
+      id: "reasoning",
+      label: "AI reasoning (Bypassed)",
+      status: "done",
+      headline: workerResult.decision.verdict === "safe"
+        ? "Verified Legitimate Domain (0% AI Dependency)"
+        : "High-Risk Threat Confirmed (0% AI Dependency)",
+      durationMs: 1,
+      facts: workerResult.decision.reasoning?.map((r) => `${r.step}: ${r.detail}`) || [],
+    };
+    onEvent({ type: "stage", stage: reasoningTrace });
+
+    const recTrace: StageTrace = {
+      id: "recommendation",
+      label: "Recommendation",
+      status: "done",
+      headline: "Local recommendations generated",
+      durationMs: 1,
+      facts: [],
+    };
+    onEvent({ type: "stage", stage: recTrace });
+
+    const report = generateLocalDefinitiveReport(request, workerResult, [
+      inputTrace,
+      langTrace,
+      indTrace,
+      reasoningTrace,
+      recTrace,
+    ]);
+
+    setCachedScan(cacheKey, report);
+
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      saveScanToFirestore(report, currentUser).catch(() => {});
+    }
+
+    onEvent({ type: "report", report });
+    return;
+  }
+
+  // --- UNRESOLVED / AMBIGUOUS CASE ---
+  if (isDeviceOffline) {
+    // --- OFFLINE UNRESOLVED HANDLING ---
+    const commTrace: StageTrace = {
+      id: "community",
+      label: "Community match",
+      status: "skipped",
+      headline: "Offline: Community database unavailable",
+      durationMs: 0,
+      facts: ["Community intelligence requires an active internet connection."],
+    };
+    onEvent({ type: "stage", stage: commTrace });
+
+    const enrichTrace: StageTrace = {
+      id: "enrichment",
+      label: "External intelligence",
+      status: "skipped",
+      headline: "Offline: External intelligence feeds unavailable",
+      durationMs: 0,
+      facts: ["External reputation providers require an active internet connection."],
+    };
+    onEvent({ type: "stage", stage: enrichTrace });
+
+    const reasoningTrace: StageTrace = {
+      id: "reasoning",
+      label: "AI reasoning (Offline)",
+      status: "done",
+      headline: "Offline: Deep AI reasoning unavailable",
+      durationMs: 0,
+      facts: ["Gemini AI reasoning requires an active internet connection."],
+    };
+    onEvent({ type: "stage", stage: reasoningTrace });
+
+    const recTrace: StageTrace = {
+      id: "recommendation",
+      label: "Recommendation",
+      status: "done",
+      headline: "Offline recommendations generated",
+      durationMs: 0,
+      facts: [],
+    };
+    onEvent({ type: "stage", stage: recTrace });
+
+    const offlineReport = generateOfflineReport(request, workerResult, [
+      inputTrace,
+      langTrace,
+      indTrace,
+      commTrace,
+      enrichTrace,
+      reasoningTrace,
+      recTrace,
+    ]);
+
+    onEvent({ type: "report", report: offlineReport });
+    return;
+  }
+
+  // --- ONLINE: ESCALATE TO SERVER PIPELINE (Layers 4, 5, 6) ---
   const user = auth.currentUser;
   if (!user) throw new Error("Your session expired. Sign in again to run a scan.");
   const token = await user.getIdToken();
+
+  // Apply PII sanitization before transmitting text across the wire
+  const sanitizedRequest: ScanRequest = {
+    ...request,
+    text: request.text ? sanitizePii(request.text) : request.text,
+  };
 
   const init: RequestInit = {
     method: "POST",
@@ -100,7 +575,7 @@ export async function streamScan(
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(request),
+    body: JSON.stringify(sanitizedRequest),
   };
   if (signal) init.signal = signal;
 
@@ -154,87 +629,12 @@ export async function streamScan(
       if (line) {
         try {
           const event = JSON.parse(line.slice(6)) as ScanStreamEvent;
-          
+
           if (event.type === "report") {
             setCachedScan(cacheKey, event.report);
-            // Write the scan result to Firestore from the client using the authenticated session
-            const report = event.report;
-            const scanRef = doc(db, "users", user.uid, "scans", report.id!);
-            const entities = report.entities || [];
-
-            await runTransaction(db, async (transaction) => {
-              const entityDocs = [];
-              for (const entity of entities) {
-                const normalizedVal = normalizeEntity(entity.type, entity.value);
-                const safeDocId = encodeURIComponent(normalizedVal).replace(/\//g, "_");
-                const entityRef = doc(db, "threat_entities", safeDocId);
-                const existingDoc = await transaction.get(entityRef);
-                entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
-              }
-
-              const scanData = {
-                user_id: user.uid,
-                input_type: report.inputType,
-                verdict: report.verdict,
-                confidence: report.confidence,
-                input_preview: report.inputText.slice(0, 4000),
-                summary: report.summary,
-                recommendation: report.recommendation,
-                limitations: report.limitations,
-                reasoning: report.reasoning,
-                stages: report.stages,
-                model: report.model,
-                created_at: report.createdAt
-              };
-              transaction.set(scanRef, scanData);
-
-              const findings = report.evidence.map((item: any) => {
-                const start = report.inputText.toLowerCase().indexOf(item.quote.toLowerCase());
-                return {
-                  scan_id: scanRef.id,
-                  finding_type: item.kind,
-                  label: item.tactic,
-                  severity: item.severity,
-                  evidence_span: item.quote,
-                  explanation: item.explanation,
-                  span_start: start >= 0 ? start : null,
-                  span_end: start >= 0 ? start + item.quote.length : null,
-                };
-              });
-              
-              for (const finding of findings) {
-                const findingRef = doc(collection(db, `users/${user.uid}/scans/${scanRef.id}/findings`));
-                transaction.set(findingRef, finding);
-              }
-
-              if (entities.length > 0) {
-                const riskIncrement = report.verdict === "fraud" ? 20 : report.verdict === "suspicious" ? 5 : 0;
-                for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
-                  if (existingDoc.exists()) {
-                    const existing = existingDoc.data()!;
-                    transaction.update(entityRef, {
-                      scan_count: (existing["scan_count"] || 0) + 1,
-                      risk_score: Math.min(100, (existing["risk_score"] || 0) + riskIncrement),
-                      last_seen: new Date().toISOString()
-                    });
-                  } else {
-                    transaction.set(entityRef, {
-                      entity_type: entity.type,
-                      entity_value: entity.value,
-                      normalized_value: normalizedVal,
-                      risk_score: riskIncrement,
-                      scan_count: 1,
-                      first_seen: new Date().toISOString(),
-                      last_seen: new Date().toISOString()
-                    });
-                  }
-                }
-              }
-            }).catch(err => {
-              console.error("Failed to save scan result to Firestore:", err);
-            });
+            saveScanToFirestore(event.report, user).catch(() => {});
           }
-          
+
           onEvent(event);
         } catch {
           /* ignore malformed frame */
