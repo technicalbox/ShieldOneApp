@@ -4,20 +4,24 @@
  * the manager will attempt the next model in the array on the next retry.
  */
 export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
+  "gemini-flash-lite-latest": [
+    "gemini-flash-lite-latest",
+  ],
+  "gemini-flash-latest": [
+    "gemini-flash-lite-latest",
+  ],
+  "gemini-pro-latest": [
+    "gemini-flash-lite-latest",
+  ],
+  // Legacy mappings for backwards compatibility
   "gemini-2.0-flash": [
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-    "gemini-2.0-flash-exp",
+    "gemini-flash-lite-latest",
   ],
   "gemini-1.5-pro": [
-    "gemini-1.5-pro",
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
+    "gemini-flash-lite-latest",
   ],
   "gemini-1.5-flash": [
-    "gemini-1.5-flash",
-    "gemini-2.0-flash",
+    "gemini-flash-lite-latest",
   ],
 };
 

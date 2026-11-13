@@ -12,8 +12,8 @@ import type {
 import { SEVERITIES, VERDICTS, EVIDENCE_KINDS } from "./types";
 import { z } from "zod";
 
-export const OCR_MODEL = "gemini-1.5-flash";
-export const REASONING_MODEL = "gemini-1.5-flash";
+export const OCR_MODEL = "gemini-flash-lite-latest";
+export const REASONING_MODEL = "gemini-flash-lite-latest";
 
 /* ------------------------------------------------------------------ OCR -- */
 

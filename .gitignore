@@ -5,3 +5,5 @@ dist
 # Environment configuration
 .env*
 !.env.example
+*.db-wal
+*.db-shm
