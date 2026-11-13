@@ -9,6 +9,7 @@
  */
 
 export * from "./types";
+export * from "./keys";
 export * from "./rules";
 export * from "./sanitizer";
 export * from "./url-security";
