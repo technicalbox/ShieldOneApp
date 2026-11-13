@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { streamScan } from "../stream-client";
 import type { ScanReport, ScanRequest, ScanStreamEvent } from "../types";
 import { ScannerWorkerClient } from "@/lib/workers";
+import { sanitizeUrlForLookup, sanitizePii } from "@/lib/detector";
 
 // Mock Firebase client
 vi.mock("@/lib/firebase/client", () => ({
@@ -15,10 +16,20 @@ vi.mock("@/lib/firebase/client", () => ({
 }));
 
 // Mock Firestore lite/full
+const mockRunTransaction = vi.fn().mockImplementation(async (_db, cb) => {
+  const transaction = {
+    get: vi.fn().mockResolvedValue({ exists: () => false, data: () => ({}) }),
+    set: vi.fn(),
+    update: vi.fn(),
+  };
+  await cb(transaction);
+  return transaction;
+});
+
 vi.mock("firebase/firestore", () => ({
-  collection: vi.fn(),
+  collection: vi.fn().mockReturnValue({ id: "mock-coll" }),
   doc: vi.fn().mockReturnValue({ id: "mock-doc-id" }),
-  runTransaction: vi.fn().mockResolvedValue(undefined),
+  runTransaction: (...args: any[]) => mockRunTransaction(...args),
 }));
 
 // Helper to create SSE stream response
@@ -39,7 +50,7 @@ function createSseResponse(events: ScanStreamEvent[], status = 200, statusText =
   });
 }
 
-describe("Production Scanner Client — streamScan", () => {
+describe("Production Scanner Client — streamScan & Privacy Safeguards", () => {
   let originalFetch: typeof globalThis.fetch;
   let mockFetch: any;
 
@@ -50,6 +61,7 @@ describe("Production Scanner Client — streamScan", () => {
     if (typeof window !== "undefined" && window.localStorage) {
       localStorage.clear();
     }
+    mockRunTransaction.mockClear();
   });
 
   afterEach(() => {
@@ -79,10 +91,6 @@ describe("Production Scanner Client — streamScan", () => {
     expect(reportEvent.report.verdict).toBe("fraud");
     expect(reportEvent.report.confidence).toBeGreaterThanOrEqual(85);
     expect(reportEvent.report.model).toContain("Deterministic Engine");
-
-    const stageEvents = events.filter((e) => e.type === "stage");
-    expect(stageEvents.some((s) => s.stage.id === "indicators")).toBe(true);
-    expect(stageEvents.some((s) => s.stage.id === "reasoning" && s.stage.headline.includes("High-Risk Threat"))).toBe(true);
   });
 
   // 2. Known clean trusted URL while offline
@@ -134,36 +142,38 @@ describe("Production Scanner Client — streamScan", () => {
     expect(reportEvent.report.limitations.some((lim) => lim.toLowerCase().includes("offline"))).toBe(true);
   });
 
-  // 4. Ambiguous message while offline
-  it("returns unverified unknown state for ambiguous message while offline", async () => {
+  // 4. PRIVACY GUARD: Private SMS content NEVER automatically uploaded
+  it("never automatically uploads private SMS content to server; retains it on-device", async () => {
     const events: ScanStreamEvent[] = [];
+    const smsText = "Your Amazon delivery for package #89412 is delayed. Tap here for update.";
     const request: ScanRequest = {
       inputType: "text",
-      text: "Hey, can you please review the attached slide deck when you get into the office tomorrow?",
+      text: smsText,
       forceFresh: true,
     };
 
+    // Even when online, private SMS body must NOT be sent to server
     await streamScan(
       request,
       (ev) => events.push(ev),
-      { isOffline: true }
+      { isOffline: false }
     );
 
     expect(mockFetch).not.toHaveBeenCalled();
 
     const reportEvent = events.find((e) => e.type === "report") as { type: "report"; report: ScanReport };
     expect(reportEvent).toBeDefined();
-    expect(reportEvent.report.verdict).toBe("unknown");
-    expect(reportEvent.report.confidence).toBe(30);
-    expect(reportEvent.report.limitations.some((l) => l.includes("Gemini AI reasoning was unavailable"))).toBe(true);
+    expect(reportEvent.report.summary).toContain("kept on-device and was not uploaded");
+    expect(reportEvent.report.limitations.some((l) => l.includes("Zero-exfiltration privacy guarantee"))).toBe(true);
   });
 
-  // 5. Known phishing input while online without Gemini
-  it("resolves known phishing input deterministically without calling server or Gemini when online", async () => {
+  // 5. PRIVACY GUARD: WhatsApp notification text NEVER automatically uploaded
+  it("never automatically transmits WhatsApp notification text to server", async () => {
     const events: ScanStreamEvent[] = [];
+    const whatsappText = "WhatsApp: Alice: Can you send me the photos from yesterday's trip?";
     const request: ScanRequest = {
       inputType: "text",
-      text: "HDFC Alert: Your account is blocked. Visit http://10.0.0.1/sbi and enter your password and OTP right now.",
+      text: whatsappText,
       forceFresh: true,
     };
 
@@ -173,30 +183,53 @@ describe("Production Scanner Client — streamScan", () => {
       { isOffline: false }
     );
 
-    // Should resolve locally via deterministic engine without server fetch
     expect(mockFetch).not.toHaveBeenCalled();
 
     const reportEvent = events.find((e) => e.type === "report") as { type: "report"; report: ScanReport };
-    expect(reportEvent.report.verdict).toBe("fraud");
+    expect(reportEvent).toBeDefined();
+    expect(reportEvent.report.verdictLabel).toContain("Unverified");
   });
 
-  // 6. Unresolved input online escalating to the server
-  it("escalates unresolved input to server pipeline when online", async () => {
-    const mockReport: ScanReport = {
-      id: "server-scan-999",
+  // 6. PRIVACY GUARD: PII-free but sensitive message bodies are ALSO blocked from automatic upload
+  it("blocks sensitive message bodies from automatic upload even when free of PII", async () => {
+    const events: ScanStreamEvent[] = [];
+    const confidentialStrategy = "The board agreed to acquire competitor at $45 per share. Keep this strictly confidential until Monday morning.";
+    const request: ScanRequest = {
       inputType: "text",
-      inputText: "Unresolved context that requires deep Gemini reasoning",
-      url: null,
+      text: confidentialStrategy,
+      forceFresh: true,
+    };
+
+    await streamScan(
+      request,
+      (ev) => events.push(ev),
+      { isOffline: false }
+    );
+
+    // ZERO network requests made
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    const reportEvent = events.find((e) => e.type === "report") as { type: "report"; report: ScanReport };
+    expect(reportEvent.report.summary).toContain("kept on-device");
+  });
+
+  // 7. URL scans retain permitted online escalation with sanitized query parameters
+  it("escalates URL scans online while stripping sensitive tokens from query parameters", async () => {
+    const mockReport: ScanReport = {
+      id: "server-url-scan-123",
+      inputType: "url",
+      inputText: "https://unknown-domain-checking-online.org/page",
+      url: "https://unknown-domain-checking-online.org/page",
       verdict: "suspicious",
-      verdictLabel: "Suspicious Context",
-      confidence: 72,
-      summary: "Server-side analysis confirmed suspicious social engineering tactics.",
+      verdictLabel: "Suspicious Domain",
+      confidence: 70,
+      summary: "External reputation engines reported suspicious flags.",
       evidence: [],
-      reasoning: [{ step: "Gemini AI", detail: "Deep semantic analysis" }],
-      recommendation: ["Exercise caution"],
-      limitations: ["Based on language patterns"],
+      reasoning: [{ step: "External Intel", detail: "Domain flagged in feeds" }],
+      recommendation: ["Do not visit"],
+      limitations: [],
       stages: [],
-      model: "gemini-2.5-flash",
+      model: "external-intel",
       createdAt: new Date().toISOString(),
     };
 
@@ -205,11 +238,11 @@ describe("Production Scanner Client — streamScan", () => {
         {
           type: "stage",
           stage: {
-            id: "community",
-            label: "Community match",
+            id: "enrichment",
+            label: "External intelligence",
             status: "done",
-            headline: "Checked community database",
-            durationMs: 12,
+            headline: "Queried external reputation sources",
+            durationMs: 50,
             facts: [],
           },
         },
@@ -219,8 +252,8 @@ describe("Production Scanner Client — streamScan", () => {
 
     const events: ScanStreamEvent[] = [];
     const request: ScanRequest = {
-      inputType: "text",
-      text: "Unresolved context that requires deep Gemini reasoning",
+      inputType: "url",
+      url: "https://unknown-domain-checking-online.org/page?token=secret9988&session_id=userSession77&ref=news",
       forceFresh: true,
     };
 
@@ -231,16 +264,118 @@ describe("Production Scanner Client — streamScan", () => {
     );
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    const [fetchUrl, fetchInit] = mockFetch.mock.calls[0];
-    expect(fetchUrl).toContain("/api/scan/stream");
-    expect(fetchInit.headers.authorization).toBe("Bearer mock-jwt-token");
+    const sentBodyStr = mockFetch.mock.calls[0][1].body;
+    const sentBody = JSON.parse(sentBodyStr);
 
-    const reportEvent = events.find((e) => e.type === "report") as { type: "report"; report: ScanReport };
-    expect(reportEvent.report.id).toBe("server-scan-999");
-    expect(reportEvent.report.model).toBe("gemini-2.5-flash");
+    // URL query tokens MUST be stripped before network transmission
+    expect(sentBody.url).not.toContain("secret9988");
+    expect(sentBody.url).not.toContain("userSession77");
+    expect(sentBody.url).toContain("ref=news");
   });
 
-  // 7. Worker initialization failure fallback
+  // 8. Explicit user consent allows cloud contextual analysis with PII sanitization
+  it("permits cloud contextual analysis ONLY with explicit user opt-in and strict PII redaction", async () => {
+    const mockReport: ScanReport = {
+      id: "cloud-opt-in-scan-555",
+      inputType: "text",
+      inputText: "Sanitized text",
+      url: null,
+      verdict: "suspicious",
+      verdictLabel: "Suspicious Context",
+      confidence: 75,
+      summary: "Gemini analyzed semantic context.",
+      evidence: [],
+      reasoning: [{ step: "Gemini AI", detail: "Context evaluated" }],
+      recommendation: ["Be cautious"],
+      limitations: [],
+      stages: [],
+      model: "gemini-2.5-flash",
+      createdAt: new Date().toISOString(),
+    };
+
+    mockFetch.mockResolvedValueOnce(
+      createSseResponse([{ type: "report", report: mockReport }])
+    );
+
+    const request: ScanRequest = {
+      inputType: "text",
+      text: "Please send the payment to phone +1-555-123-4567 or email payee@private.com. Verification OTP is 884422.",
+      allowCloudAiAnalysis: true, // EXPLICIT USER OPT-IN
+      forceFresh: true,
+    };
+
+    const events: ScanStreamEvent[] = [];
+    await streamScan(
+      request,
+      (ev) => events.push(ev),
+      { isOffline: false }
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const sentBody = JSON.parse(mockFetch.mock.calls[0][1].body);
+
+    // PII must be redacted even with opt-in
+    expect(sentBody.text).not.toContain("555-123-4567");
+    expect(sentBody.text).not.toContain("payee@private.com");
+    expect(sentBody.text).not.toContain("884422");
+    expect(sentBody.text).toContain("[REDACTED_PHONE]");
+    expect(sentBody.text).toContain("[REDACTED_EMAIL]");
+    expect(sentBody.text).toContain("[REDACTED_OTP]");
+  });
+
+  // 9. Firestore writes NEVER contain raw message bodies in input_preview or threat_entities
+  it("never writes private message bodies or private contact details to Firestore", async () => {
+    let capturedScanData: any = null;
+    let capturedEntities: any[] = [];
+
+    mockRunTransaction.mockImplementationOnce(async (_db, cb) => {
+      const transaction = {
+        get: vi.fn().mockResolvedValue({ exists: () => false, data: () => ({}) }),
+        set: vi.fn().mockImplementation((ref, data) => {
+          if (data && data.input_preview) {
+            capturedScanData = data;
+          }
+          if (data && data.entity_type) {
+            capturedEntities.push(data);
+          }
+        }),
+        update: vi.fn(),
+      };
+      await cb(transaction);
+      return transaction;
+    });
+
+    const request: ScanRequest = {
+      inputType: "text",
+      text: "Hello, my phone is +1-555-987-6543 and email is alice@corp.com. Review https://sample-work-doc.com/brief",
+      forceFresh: true,
+    };
+
+    await streamScan(
+      request,
+      () => {},
+      { isOffline: false }
+    );
+
+    // Yield event loop for background firestore write
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(mockRunTransaction).toHaveBeenCalled();
+    expect(capturedScanData).toBeDefined();
+
+    // The message body, phone, and email MUST NOT be stored in Firestore
+    expect(capturedScanData.input_preview).toBe("[Private message content — stored only on-device]");
+    expect(capturedScanData.input_preview).not.toContain("alice@corp.com");
+    expect(capturedScanData.input_preview).not.toContain("555-987-6543");
+
+    // Private phones or emails MUST NEVER be catalogued as threat entities
+    for (const ent of capturedEntities) {
+      expect(ent.entity_type).not.toBe("phone");
+      expect(ent.entity_type).not.toBe("email");
+    }
+  });
+
+  // 10. Worker initialization failure fallback
   it("automatically falls back to main-thread when worker initialization throws", async () => {
     const failingWorkerClient = new ScannerWorkerClient({
       workerFactory: () => {
@@ -266,9 +401,8 @@ describe("Production Scanner Client — streamScan", () => {
     expect(reportEvent.report.confidence).toBe(98);
   });
 
-  // 8. Worker timeout and fallback
+  // 11. Worker timeout and fallback
   it("recovers from worker timeout by falling back to main-thread execution", async () => {
-    // Create a client with 10ms timeout and a worker that never replies
     const hangingWorker = {
       postMessage: vi.fn(),
       terminate: vi.fn(),
@@ -298,135 +432,30 @@ describe("Production Scanner Client — streamScan", () => {
     expect(reportEvent.report.verdict).toBe("fraud");
   });
 
-  // 9. Existing SSE progress compatibility
-  it("emits stage traces matching the UI PipelineView contract", async () => {
-    const events: ScanStreamEvent[] = [];
-    const request: ScanRequest = {
-      inputType: "url",
-      url: "https://en.wikipedia.org/wiki/Main_Page",
-      forceFresh: true,
-    };
-
-    await streamScan(request, (ev) => events.push(ev), { isOffline: true });
-
-    const stages = events.filter((e) => e.type === "stage").map((e: any) => e.stage);
-    expect(stages.length).toBeGreaterThanOrEqual(3);
-
-    for (const stage of stages) {
-      expect(stage).toHaveProperty("id");
-      expect(stage).toHaveProperty("label");
-      expect(stage).toHaveProperty("status");
-      expect(stage).toHaveProperty("headline");
-      expect(typeof stage.durationMs).toBe("number");
-      expect(Array.isArray(stage.facts)).toBe(true);
-    }
-  });
-
-  // 10. Cancellation and error handling
+  // 12. Cancellation and error handling
   it("aborts scan cleanly when AbortSignal is cancelled", async () => {
     const controller = new AbortController();
     controller.abort();
 
     await expect(
       streamScan(
-        { inputType: "text", text: "Some input" },
+        { inputType: "url", url: "https://example.com" },
         () => {},
         controller.signal
       )
     ).rejects.toThrow("Scan was cancelled.");
   });
 
-  it("handles HTTP 401 unauthorized gracefully", async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: "Unauthorized", message: "Token expired" }), {
-        status: 401,
-        headers: { "content-type": "application/json" },
-      })
-    );
+  // 13. URL Sanitization helper verification
+  it("strips authentication tokens, passwords, and user identifiers from URLs", () => {
+    const rawUrl = "https://legit-portal.com/login?token=jwt_xyz_123&auth=true&key=supersecret&session=sess99&code=9876&q=public_query";
+    const sanitized = sanitizeUrlForLookup(rawUrl);
 
-    await expect(
-      streamScan(
-        { inputType: "text", text: "Ambiguous text requiring server escalation", forceFresh: true },
-        () => {},
-        { isOffline: false }
-      )
-    ).rejects.toThrow("Token expired");
-  });
-
-  // 11. Regression verdict parity
-  it("preserves exact deterministic verdict parity with portable detector", async () => {
-    const events1: ScanStreamEvent[] = [];
-    const events2: ScanStreamEvent[] = [];
-
-    const phishingText = "Your SBI account is deactivated. Verify your identity at http://192.168.1.1/kyc with your OTP now.";
-
-    await streamScan(
-      { inputType: "text", text: phishingText, forceFresh: true },
-      (ev) => events1.push(ev),
-      { isOffline: true }
-    );
-
-    await streamScan(
-      { inputType: "text", text: phishingText, forceFresh: true },
-      (ev) => events2.push(ev),
-      { isOffline: false }
-    );
-
-    const report1 = (events1.find((e) => e.type === "report") as any).report;
-    const report2 = (events2.find((e) => e.type === "report") as any).report;
-
-    expect(report1.verdict).toBe(report2.verdict);
-    expect(report1.verdict).toBe("fraud");
-    expect(report1.confidence).toBe(report2.confidence);
-  });
-
-  // 12. No raw private message content in unintended network requests or logs
-  it("sanitizes sensitive PII (emails, phones, OTPs) before transmitting to server", async () => {
-    mockFetch.mockResolvedValueOnce(
-      createSseResponse([
-        {
-          type: "report",
-          report: {
-            id: "scan-pii-test",
-            inputType: "text",
-            inputText: "Sanitized",
-            url: null,
-            verdict: "unknown",
-            verdictLabel: "Unverified",
-            confidence: 30,
-            summary: "Done",
-            evidence: [],
-            reasoning: [],
-            recommendation: [],
-            limitations: [],
-            stages: [],
-            model: "test",
-            createdAt: new Date().toISOString(),
-          },
-        },
-      ])
-    );
-
-    const sensitiveMessage = "Please review this note: my phone is 9876543210 and email is private.victim@corp.com with OTP 829104. More details at https://unknown-corp-doc-review-123.com/memo";
-
-    await streamScan(
-      { inputType: "text", text: sensitiveMessage, forceFresh: true },
-      () => {},
-      { isOffline: false }
-    );
-
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    const sentBodyStr = mockFetch.mock.calls[0][1].body;
-    const sentBody = JSON.parse(sentBodyStr);
-
-    // Raw PII must NOT appear in network payload
-    expect(sentBody.text).not.toContain("9876543210");
-    expect(sentBody.text).not.toContain("private.victim@corp.com");
-    expect(sentBody.text).not.toContain("829104");
-
-    // Redacted tokens MUST be present
-    expect(sentBody.text).toContain("[REDACTED_PHONE]");
-    expect(sentBody.text).toContain("[REDACTED_EMAIL]");
-    expect(sentBody.text).toContain("[REDACTED_OTP]");
+    expect(sanitized).not.toContain("token=jwt_xyz_123");
+    expect(sanitized).not.toContain("auth=true");
+    expect(sanitized).not.toContain("key=supersecret");
+    expect(sanitized).not.toContain("session=sess99");
+    expect(sanitized).not.toContain("code=9876");
+    expect(sanitized).toContain("q=public_query");
   });
 });

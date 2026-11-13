@@ -34,6 +34,8 @@ export const scanRequestSchema = z.object({
   /** data:image/...;base64,... — used for image OCR only. */
   imageDataUrl: z.string().max(9_000_000).optional(),
   imageName: z.string().max(200).optional(),
+  forceFresh: z.boolean().optional(),
+  allowCloudAiAnalysis: z.boolean().optional(),
 });
 export type ScanRequest = z.infer<typeof scanRequestSchema>;
 

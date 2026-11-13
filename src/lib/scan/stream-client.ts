@@ -3,7 +3,7 @@ import { collection, doc, runTransaction } from "firebase/firestore";
 import type { ScanReport, ScanRequest, ScanStreamEvent, StageTrace, Verdict } from "@/lib/scan/types";
 import { resolveApiUrl } from "@/lib/platform/api-base";
 import { scannerWorkerClient, ScannerWorkerClient, type WorkerScanResult } from "@/lib/workers";
-import { sanitizePii } from "@/lib/detector";
+import { sanitizePii, sanitizeUrlForLookup } from "@/lib/detector";
 
 function normalizeEntity(type: string, value: string): string {
   if (type === "url" || type === "domain") {
@@ -96,7 +96,8 @@ function setCachedScan(key: string, report: ScanReport): void {
 }
 
 /**
- * Saves scan report and aggregated entities to Firestore in the background.
+ * Saves scan metadata to Firestore in the background.
+ * PRIVACY GUARANTEE: Never writes raw message bodies or private contact details to the cloud.
  */
 async function saveScanToFirestore(report: ScanReport, user: any): Promise<void> {
   if (!user || !user.uid || !report.id) return;
@@ -107,6 +108,9 @@ async function saveScanToFirestore(report: ScanReport, user: any): Promise<void>
     await runTransaction(db, async (transaction) => {
       const entityDocs = [];
       for (const entity of entities) {
+        // Zero-Exfiltration Privacy: NEVER store private phone numbers or emails in shared threat_entities!
+        if (entity.type !== "url" && entity.type !== "domain") continue;
+
         const normalizedVal = normalizeEntity(entity.type, entity.value);
         const safeDocId = encodeURIComponent(normalizedVal).replace(/\//g, "_");
         const entityRef = doc(db, "threat_entities", safeDocId);
@@ -114,12 +118,17 @@ async function saveScanToFirestore(report: ScanReport, user: any): Promise<void>
         entityDocs.push({ entity, normalizedVal, entityRef, existingDoc });
       }
 
+      // PRIVACY PROTECTION: Strip private message bodies from Firestore scan document
+      const safeInputPreview = report.inputType === "url" && report.url
+        ? sanitizeUrlForLookup(report.url)
+        : "[Private message content — stored only on-device]";
+
       const scanData = {
         user_id: user.uid,
         input_type: report.inputType,
         verdict: report.verdict,
         confidence: report.confidence,
-        input_preview: (report.inputText || "").slice(0, 4000),
+        input_preview: safeInputPreview,
         summary: report.summary,
         recommendation: report.recommendation,
         limitations: report.limitations,
@@ -130,17 +139,17 @@ async function saveScanToFirestore(report: ScanReport, user: any): Promise<void>
       };
       transaction.set(scanRef, scanData);
 
+      // PRIVACY PROTECTION: Only record sanitized indicators in findings
       const findings = (report.evidence || []).map((item: any) => {
-        const start = (report.inputText || "").toLowerCase().indexOf(item.quote.toLowerCase());
         return {
           scan_id: scanRef.id,
           finding_type: item.kind,
           label: item.tactic,
           severity: item.severity,
-          evidence_span: item.quote,
+          evidence_span: item.quote ? sanitizePii(item.quote).slice(0, 80) : "",
           explanation: item.explanation,
-          span_start: start >= 0 ? start : null,
-          span_end: start >= 0 ? start + item.quote.length : null,
+          span_start: null,
+          span_end: null,
         };
       });
 
@@ -149,7 +158,7 @@ async function saveScanToFirestore(report: ScanReport, user: any): Promise<void>
         transaction.set(findingRef, finding);
       }
 
-      if (entities.length > 0) {
+      if (entityDocs.length > 0) {
         const riskIncrement = report.verdict === "fraud" ? 20 : report.verdict === "suspicious" ? 5 : 0;
         for (const { entity, normalizedVal, entityRef, existingDoc } of entityDocs) {
           if (existingDoc.exists()) {
@@ -174,7 +183,7 @@ async function saveScanToFirestore(report: ScanReport, user: any): Promise<void>
       }
     });
   } catch (err) {
-    console.warn("Failed to save scan result to Firestore:", err);
+    console.warn("Could not save scan metadata to Firestore:", err);
   }
 }
 
@@ -240,6 +249,90 @@ function generateLocalDefinitiveReport(
     limitations,
     stages: traces,
     model: "ShieldOne Deterministic Engine (Local)",
+    createdAt: new Date().toISOString(),
+    entities: extractClientEntities(combinedText),
+  };
+}
+
+function generateLocalPrivacyPreservedReport(
+  request: ScanRequest,
+  workerResult: WorkerScanResult,
+  traces: StageTrace[]
+): ScanReport {
+  const scanId = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `privacy_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+  const combinedText = [workerResult.normalized.text, workerResult.normalized.url].filter(Boolean).join("\n\n");
+  const hasIndicators = workerResult.indicators.indicators.length > 0;
+
+  const verdict: Verdict = hasIndicators ? "suspicious" : "unknown";
+  const verdictLabel = hasIndicators
+    ? "Potential Risk (Local Analysis)"
+    : "Unverified (Private Message Kept On-Device)";
+  const confidence = hasIndicators
+    ? Math.min(60, Math.max(40, workerResult.indicators.pressure || 45))
+    : 30;
+
+  const summary = hasIndicators
+    ? `ShieldOne detected ${workerResult.indicators.indicators.length} potential risk pattern(s) locally. To protect your privacy, your private message body was kept on-device and was not uploaded to external servers or AI models.`
+    : "No known threat signatures matched in device-local intelligence. To protect your privacy, your private message body was kept on-device and was not uploaded to external servers or AI models.";
+
+  const evidence = hasIndicators
+    ? workerResult.indicators.indicators.map((i) => ({
+        quote: i.matches[0] || i.label,
+        tactic: i.kind,
+        explanation: i.detail,
+        severity: i.severity as any,
+        kind: i.kind as any,
+      }))
+    : [
+        {
+          quote: "Private message kept on-device",
+          tactic: "privacy_protected",
+          explanation:
+            "No known threat signatures matched in local intelligence. Private message content was retained strictly on-device.",
+          severity: "info" as any,
+          kind: "missing" as any,
+        },
+      ];
+
+  const limitations = [
+    "Zero-exfiltration privacy guarantee: Private message content was evaluated entirely on your device.",
+    "Cloud-based AI reasoning was not automatically performed to prevent transmitting private conversations to external servers.",
+    "ShieldOne provides an informed assessment, never a guarantee. Unverified messages should be verified through an independent trusted channel.",
+  ];
+
+  const recommendations = [
+    "Never share OTPs, banking passwords, or personal credentials with unverified contacts.",
+    "If this message asks for money or personal data, verify the sender's identity through an independent trusted channel.",
+    "If you explicitly wish to perform deep contextual AI analysis with Google Gemini, you may opt in to cloud analysis.",
+  ];
+
+  return {
+    id: scanId,
+    inputType: (request.inputType || "text") as any,
+    inputText: combinedText,
+    url: workerResult.normalized.url,
+    verdict,
+    verdictLabel,
+    confidence,
+    summary,
+    evidence,
+    reasoning: [
+      {
+        step: "Local Threat Intelligence DB",
+        detail: `Evaluated input locally on-device. ${workerResult.indicators.indicators.length} local indicator(s) matched.`,
+      },
+      {
+        step: "Zero-Exfiltration Privacy Safeguard",
+        detail: "Automatic transmission of private message content to external cloud servers is disabled by default.",
+      },
+    ],
+    recommendation: recommendations,
+    limitations,
+    stages: traces,
+    model: "ShieldOne Local Privacy Guard",
     createdAt: new Date().toISOString(),
     entities: extractClientEntities(combinedText),
   };
@@ -340,8 +433,9 @@ export type StreamScanOptions = {
  * Streams live scan pipeline with priority:
  * 1. Device-local scan cache
  * 2. Device-local threat intelligence & portable deterministic rules (Web Worker)
- * 3. Offline unresolved fallback (when disconnected)
- * 4. Online server pipeline (Community intel, External reputation, Gemini AI fallback)
+ * 3. Privacy Safeguard: Private message bodies are NEVER automatically uploaded
+ * 4. Offline unresolved fallback (when disconnected)
+ * 5. Online server pipeline (URL scans, or explicit user-opted cloud AI analysis)
  */
 export async function streamScan(
   request: ScanRequest,
@@ -502,8 +596,9 @@ export async function streamScan(
   }
 
   // --- UNRESOLVED / AMBIGUOUS CASE ---
+
+  // 1. If device is offline:
   if (isDeviceOffline) {
-    // --- OFFLINE UNRESOLVED HANDLING ---
     const commTrace: StageTrace = {
       id: "community",
       label: "Community match",
@@ -558,15 +653,92 @@ export async function streamScan(
     return;
   }
 
-  // --- ONLINE: ESCALATE TO SERVER PIPELINE (Layers 4, 5, 6) ---
+  // 2. CRITICAL ZERO-EXFILTRATION PRIVACY GUARD:
+  // Private message bodies (SMS, WhatsApp notifications, emails, text input) MUST NEVER be automatically
+  // uploaded to cloud servers or Gemini AI without explicit user consent.
+  const isPrivateTextMessage = request.inputType === "text" || (Boolean(request.text) && !request.url);
+  const hasUserConsentedCloudAi = Boolean(request.allowCloudAiAnalysis);
+
+  if (isPrivateTextMessage && !hasUserConsentedCloudAi) {
+    // Private message body is retained locally. Produce local privacy-safe report with 0 network calls.
+    const commTrace: StageTrace = {
+      id: "community",
+      label: "Community match",
+      status: "skipped",
+      headline: "Privacy Guard: Private message kept local",
+      durationMs: 0,
+      facts: ["Private message contents are never matched against external community servers."],
+    };
+    onEvent({ type: "stage", stage: commTrace });
+
+    const enrichTrace: StageTrace = {
+      id: "enrichment",
+      label: "External intelligence",
+      status: "skipped",
+      headline: "Privacy Guard: On-device evaluation only",
+      durationMs: 0,
+      facts: ["Private conversation text is protected and never sent to external intelligence feeds."],
+    };
+    onEvent({ type: "stage", stage: enrichTrace });
+
+    const reasoningTrace: StageTrace = {
+      id: "reasoning",
+      label: "AI reasoning (Local Only)",
+      status: "done",
+      headline: "On-Device Privacy Protection Active",
+      durationMs: 1,
+      facts: [
+        "Private message bodies remain strictly on-device by default.",
+        "Cloud-based contextual AI reasoning requires explicit user confirmation.",
+      ],
+    };
+    onEvent({ type: "stage", stage: reasoningTrace });
+
+    const recTrace: StageTrace = {
+      id: "recommendation",
+      label: "Recommendation",
+      status: "done",
+      headline: "Privacy-safe recommendations generated",
+      durationMs: 0,
+      facts: [],
+    };
+    onEvent({ type: "stage", stage: recTrace });
+
+    const privacyReport = generateLocalPrivacyPreservedReport(request, workerResult, [
+      inputTrace,
+      langTrace,
+      indTrace,
+      commTrace,
+      enrichTrace,
+      reasoningTrace,
+      recTrace,
+    ]);
+
+    setCachedScan(cacheKey, privacyReport);
+
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      saveScanToFirestore(privacyReport, currentUser).catch(() => {});
+    }
+
+    onEvent({ type: "report", report: privacyReport });
+    return;
+  }
+
+  // --- ONLINE: ESCALATE TO SERVER PIPELINE ---
+  // Permitted ONLY for:
+  // 1. URL scans (request.inputType === "url") with query param sanitization
+  // 2. Text scans where user explicitly enabled allowCloudAiAnalysis
   const user = auth.currentUser;
   if (!user) throw new Error("Your session expired. Sign in again to run a scan.");
   const token = await user.getIdToken();
 
-  // Apply PII sanitization before transmitting text across the wire
+  // Prepare sanitized request payload
   const sanitizedRequest: ScanRequest = {
     ...request,
+    url: request.url ? sanitizeUrlForLookup(request.url) : request.url,
     text: request.text ? sanitizePii(request.text) : request.text,
+    allowCloudAiAnalysis: hasUserConsentedCloudAi,
   };
 
   const init: RequestInit = {

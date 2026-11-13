@@ -8,6 +8,7 @@ import type {
   ScanRequest,
   Severity,
 } from "./types";
+import { sanitizeUrlForLookup } from "../../lib/detector";
 
 /**
  * Deterministic pipeline stages.
@@ -300,15 +301,18 @@ export async function runCommunityStage(input: { text: string; url: string | nul
   const haystack = [input.text, input.url ?? ""].filter(Boolean).join("\n");
   const entities = extractEntities(haystack);
   
-  if (entities.length === 0) {
+  // Privacy safeguard: only check technical threat indicators (url, domain, ip), NEVER private phones or emails
+  const safeSearchEntities = entities.filter(e => e.type === "url" || e.type === "domain" || e.type === "ip");
+
+  if (safeSearchEntities.length === 0) {
     return {
       checked: true,
       matches: [],
-      coverageNote: "No identifiable entities found to check against the community database.",
+      coverageNote: "No public threat entities found to check against the community database.",
     };
   }
   
-  const searchValues = entities.map(e => e.value.toLowerCase());
+  const searchValues = safeSearchEntities.map(e => e.value.toLowerCase());
   const actualReports: any[] = [];
   
   try {
@@ -374,10 +378,11 @@ export async function runEnrichmentStage(input: { text: string; url: string | nu
     .filter(e => e.type === "url" || e.type === "domain" || e.type === "ip")
     .map(async (entity) => {
       try {
-        const enrichmentData = await registry.enrichEntity(entity.type, entity.value);
-        return { entity: entity.value, data: enrichmentData };
+        const targetValue = entity.type === "url" ? sanitizeUrlForLookup(entity.value) : entity.value;
+        const enrichmentData = await registry.enrichEntity(entity.type, targetValue);
+        return { entity: targetValue, data: enrichmentData };
       } catch (err) {
-        console.error(`Enrichment failed for ${entity.value}:`, err);
+        console.error(`Enrichment failed for indicator type ${entity.type}:`, err);
         return { entity: entity.value, data: {} };
       }
     });

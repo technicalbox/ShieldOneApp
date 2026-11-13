@@ -4,8 +4,11 @@ import { collection, addDoc } from "firebase/firestore/lite";
 export async function queueThreatMemoryUpdate(scanData: any): Promise<void> {
   try {
     const queueRef = collection(db, "scans_queue");
+    // Strip private message bodies from persistent server memory queue
+    const { inputText, ...safeScanData } = scanData || {};
     await addDoc(queueRef, {
-      ...scanData,
+      ...safeScanData,
+      input_preview: safeScanData.inputType === "url" && safeScanData.url ? safeScanData.url : "[Private content — kept local on-device]",
       queued_at: new Date().toISOString(),
       status: "pending_verification"
     });

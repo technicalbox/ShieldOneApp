@@ -151,8 +151,19 @@ export default async function POST(request: Request) {
           inputType: body.inputType || "text",
           text: body.text,
           url: body.url,
-          imageDataUrl: body.imageDataUrl
+          imageDataUrl: body.imageDataUrl,
+          allowCloudAiAnalysis: body.allowCloudAiAnalysis,
         };
+
+        // Privacy Guard: Never process private message bodies without explicit user consent
+        if (requestPayload.inputType === "text" && !requestPayload.allowCloudAiAnalysis) {
+          send({
+            type: "error",
+            message: "Automatic upload of private message bodies is prohibited. Private messages are analyzed on-device.",
+          });
+          controller.close();
+          return;
+        }
         
         // 1. Persistent Deduplication Cache (Checked unless forceFresh is requested)
         const cacheHash = generateHash((requestPayload.text || "") + (requestPayload.url || "") + (requestPayload.imageDataUrl || ""));
@@ -254,9 +265,13 @@ export default async function POST(request: Request) {
         
         send({ type: "report", report });
         
-        // Background tasks (fire and forget)
-        saveScanCache(cacheHash, report).catch(() => {});
-        queueThreatMemoryUpdate(report).catch(() => {});
+        // Background tasks (fire and forget) — Never store raw message bodies in cloud cache or memory queue
+        const safeReportForStorage = {
+          ...report,
+          inputText: report.inputType === "url" && report.url ? report.url : "[Private message content — stored only on-device]",
+        };
+        saveScanCache(cacheHash, safeReportForStorage).catch(() => {});
+        queueThreatMemoryUpdate(safeReportForStorage).catch(() => {});
       } catch (error: any) {
         console.error("Scan pipeline error:", error);
         send({ type: "error", message: error?.message || "The scan could not be completed." });

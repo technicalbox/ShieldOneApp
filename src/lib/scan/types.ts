@@ -35,6 +35,7 @@ export const scanRequestSchema = z.object({
   imageDataUrl: z.string().max(9_000_000).optional(),
   imageName: z.string().max(200).optional(),
   forceFresh: z.boolean().optional(),
+  allowCloudAiAnalysis: z.boolean().optional(),
 });
 export type ScanRequest = z.infer<typeof scanRequestSchema>;
 

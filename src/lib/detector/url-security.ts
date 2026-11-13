@@ -86,3 +86,31 @@ export function evaluateUrlSecurity(rawUrl: string, lookup?: IntelligenceLookup)
     return { isSafeTrusted: false, riskReason: "Invalid URL syntax" };
   }
 }
+
+/**
+ * Strips sensitive query parameters, tokens, credentials, and hash fragments from a URL
+ * before transmitting to external reputation providers or recording in metadata.
+ * Ensures tokens like ?token=..., ?auth=..., ?session=... never leave the device.
+ */
+export function sanitizeUrlForLookup(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.hash = "";
+    const sensitiveKeys = [
+      "token", "auth", "key", "secret", "password", "pwd", "pass", "code",
+      "otp", "pin", "jwt", "session", "session_id", "access_token", "id_token",
+      "refresh_token", "sig", "signature", "user", "username", "email", "phone"
+    ];
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (sensitiveKeys.some((s) => key.toLowerCase().includes(s))) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl.split("?")[0].split("#")[0];
+  }
+}
+

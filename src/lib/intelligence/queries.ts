@@ -18,6 +18,7 @@ import {
   type ThreatEntity,
   type SubmitReportInput,
 } from "./types";
+import { sanitizePii, sanitizeUrlForLookup } from "@/lib/detector";
 
 export const intelligenceKeys = {
   all: ["intelligence"] as const,
@@ -103,8 +104,16 @@ export function useSubmitReport() {
   return useMutation({
     mutationFn: async (input: SubmitReportInput & { reporter_id: string }) => {
       const reportsRef = collection(db, "reports");
+      // Privacy Protection: strip PII and private tokens from community report submissions
+      const cleanTitle = sanitizePii(input.title);
+      const cleanDescription = sanitizePii(input.description);
+      const cleanUrls = (input.urls || []).map((u) => sanitizeUrlForLookup(u));
+
       const docRef = await addDoc(reportsRef, {
         ...input,
+        title: cleanTitle,
+        description: cleanDescription,
+        urls: cleanUrls,
         user_id: input.reporter_id, // Satisfies firestore.rules request.resource.data.user_id == request.auth.uid
         created_at: new Date().toISOString(),
         status: "pending",
