@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { runInputStage, runLanguageStage } from "../stages.server";
+import { runInputStage, runLanguageStage } from "../../detector";
 
 describe("runInputStage", () => {
   it("normalizes text input", () => {
