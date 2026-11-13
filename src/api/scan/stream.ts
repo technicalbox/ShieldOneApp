@@ -28,43 +28,113 @@ import { checkScanCache, saveScanCache } from "../../server/scan/cache";
 import { runDecisionEngineStage } from "../../server/scan/decision";
 import { queueThreatMemoryUpdate } from "../../server/scan/memory";
 
-async function verifyToken(idToken: string) {
-  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-  if (!apiKey) throw new Error("Missing FIREBASE_API_KEY");
-  
-  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ idToken })
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+const GOOGLE_JWKS = createRemoteJWKSet(
+  new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
+);
+
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+};
+
+export async function OPTIONS() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...CORS_HEADERS,
+      "Access-Control-Max-Age": "86400",
+    },
   });
-  
-  if (!res.ok) {
-    throw new Error("Invalid token");
+}
+
+/**
+ * Cryptographically verifies Firebase ID tokens using Google's public JWKS.
+ * Checks signature, expiration (exp), audience (aud), and issuer (iss).
+ * Does NOT rely on client web API keys.
+ */
+async function verifyToken(idToken: string) {
+  const projectId = process.env.FIREBASE_PROJECT_ID || import.meta.env.VITE_FIREBASE_PROJECT_ID;
+  if (!projectId) {
+    throw new Error("Missing FIREBASE_PROJECT_ID configuration");
   }
-  
-  const data = await res.json();
-  if (data.users && data.users.length > 0) {
-    return { uid: data.users[0].localId, email: data.users[0].email };
+
+  try {
+    const { payload } = await jwtVerify(idToken, GOOGLE_JWKS, {
+      issuer: `https://securetoken.google.com/${projectId}`,
+      audience: projectId,
+      algorithms: ["RS256"],
+      clockTolerance: 10,
+    });
+
+    if (!payload.sub || typeof payload.sub !== "string") {
+      throw new Error("Token payload missing subject UID");
+    }
+
+    return { uid: payload.sub, email: (payload.email as string) || null };
+  } catch (err: any) {
+    if (err?.code === "ERR_JWT_EXPIRED") {
+      const expErr = new Error("Firebase ID token has expired");
+      (expErr as any).statusCode = 401;
+      (expErr as any).code = "auth/id-token-expired";
+      throw expErr;
+    }
+    const invalidErr = new Error(`Firebase token validation failed: ${err?.message || "Invalid signature or claim"}`);
+    (invalidErr as any).statusCode = 401;
+    (invalidErr as any).code = "auth/invalid-id-token";
+    throw invalidErr;
   }
-  throw new Error("Invalid token");
 }
 
 export default async function POST(request: Request) {
-  
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: CORS_HEADERS,
+    });
+  }
+
   const authHeader = request.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {
-    return new Response("Unauthorized", { status: 401 });
+    return new Response(
+      JSON.stringify({ error: "Unauthorized", message: "Missing or malformed Authorization header." }),
+      {
+        status: 401,
+        headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+      }
+    );
   }
-  
-  const idToken = authHeader.split("Bearer ")[1] as string;
-  if (!idToken) return new Response("Unauthorized", { status: 401 });
-  
+
+  const idToken = authHeader.split("Bearer ")[1]?.trim();
+  if (!idToken) {
+    return new Response(
+      JSON.stringify({ error: "Unauthorized", message: "Empty bearer token." }),
+      {
+        status: 401,
+        headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+      }
+    );
+  }
+
   let decodedToken;
   try {
     decodedToken = await verifyToken(idToken);
-  } catch (e) {
-    console.error("Auth verification failed", e);
-    return new Response("Unauthorized", { status: 401 });
+  } catch (e: any) {
+    console.error("[Auth] Token verification failed:", e?.message);
+    const statusCode = e?.statusCode || 401;
+    return new Response(
+      JSON.stringify({
+        error: "Unauthorized",
+        code: e?.code || "auth/invalid-token",
+        message: e?.message || "Token verification failed.",
+      }),
+      {
+        status: statusCode,
+        headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+      }
+    );
   }
 
   const encoder = new TextEncoder();
@@ -198,6 +268,7 @@ export default async function POST(request: Request) {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "Connection": "keep-alive",
+      ...CORS_HEADERS,
     },
   });
 }

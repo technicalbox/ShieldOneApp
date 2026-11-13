@@ -13,9 +13,11 @@ export function getApiBaseUrl(): string {
     return configuredUrl.trim().replace(/\/+$/, "");
   }
 
-  // 2. Fallback for native platform when no env var is provided
+  // 2. Native platform without explicit config: warn and use fallback
   if (isNativePlatform()) {
-    // If not configured, default to production cloud origin
+    console.warn(
+      "[Platform] VITE_API_BASE_URL is not explicitly configured. Defaulting to production backend: https://shieldone.vercel.app"
+    );
     return "https://shieldone.vercel.app";
   }
 

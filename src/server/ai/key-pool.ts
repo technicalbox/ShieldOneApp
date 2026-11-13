@@ -30,7 +30,7 @@ export class KeyPool {
   acquireKey(): string {
     if (this.pool.length === 0) {
       throw new Error(
-        "No Gemini API keys configured. Add VITE_GEMINI_API_KEY to your .env file."
+        "No Gemini API keys configured. Add GEMINI_API_KEY to your .env file (server-only)."
       );
     }
 

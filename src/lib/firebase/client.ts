@@ -4,19 +4,27 @@ import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 import { getStorage, connectStorageEmulator } from "firebase/storage";
 import { getFunctions, connectFunctionsEmulator } from "firebase/functions";
 
-// Resilient configuration: provide fallback values so getAuth/getFirestore never throw
-// fatal synchronous 'auth/invalid-api-key' exceptions if env vars are unset at build time.
-const defaultApiKey = "AIzaSyShieldOnePlaceholderApiKey00000";
-const defaultProjectId = "shieldone-app";
-
+// Explicit configuration validation - no fake or silent fallbacks
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || defaultApiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || `${defaultProjectId}.firebaseapp.com`,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || defaultProjectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || `${defaultProjectId}.appspot.com`,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "100000000000",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:100000000000:web:abcdef1234567890abcdef",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
+
+const requiredKeys = ["apiKey", "authDomain", "projectId", "storageBucket", "appId"] as const;
+const missingKeys = requiredKeys.filter((k) => !firebaseConfig[k]);
+
+if (missingKeys.length > 0) {
+  const envVarNames = missingKeys.map((k) => `VITE_FIREBASE_${k.replace(/[A-Z]/g, (l) => `_${l}`).toUpperCase()}`);
+  const errorMsg = `[ShieldOne] Critical Configuration Error: Missing required Firebase environment variables: ${envVarNames.join(", ")}. Please configure them in your .env file or hosting environment.`;
+  console.error(errorMsg);
+  if (typeof window !== "undefined") {
+    throw new Error(errorMsg);
+  }
+}
 
 // Avoid double-init (SSR + client hydration)
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0]!;
