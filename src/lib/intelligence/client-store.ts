@@ -1,0 +1,540 @@
+import type {
+  IntelligenceLookup,
+  KeywordRecord,
+  Severity,
+  TldRecord,
+  TrustedDomainRecord,
+} from "../detector/types";
+import {
+  type AuthenticatedIntelligenceManifest,
+  validateManifestMetadata,
+} from "../detector/manifest";
+import {
+  SEED_BUNDLE_METADATA,
+  SEED_KEYWORDS,
+  SEED_TLDS,
+  SEED_TRUSTED_DOMAINS,
+} from "./seed-data";
+
+export type ClientStoreStatus = "uninitialized" | "ready" | "degraded" | "error";
+
+export interface ClientStoreMetadata {
+  bundle_version: string;
+  sequence: number;
+  compiled_at: string;
+  expires_at: string;
+  counts: {
+    keywords: number;
+    tlds: number;
+    trusted_domains: number;
+  };
+  last_updated_at: string;
+}
+
+export type StoreInitOptions = {
+  customIdb?: IDBFactory;
+  forceSeed?: boolean;
+  fallbackToSeedOnError?: boolean;
+};
+
+export type StoreUpdatePayload = {
+  keywords?: KeywordRecord[];
+  tlds?: TldRecord[];
+  trustedDomains?: TrustedDomainRecord[];
+};
+
+const DB_NAME = "shieldone_intelligence";
+const DB_VERSION = 1;
+
+const STORES = {
+  METADATA: "metadata",
+  KEYWORDS: "keywords",
+  TLDS: "tlds",
+  TRUSTED_DOMAINS: "trusted_domains",
+} as const;
+
+const PUBLIC_SUFFIXES = ["gov.in", "nic.in", "co.uk", "ac.uk", "gov.uk", "com.au", "co.in", "org.uk"];
+
+// --- Validators ---
+
+export function validateKeywordRecord(item: any): item is KeywordRecord {
+  return (
+    typeof item === "object" &&
+    item !== null &&
+    typeof item.keyword === "string" &&
+    item.keyword.trim().length > 0 &&
+    typeof item.weight === "number" &&
+    typeof item.category === "string" &&
+    ["low", "medium", "high", "critical"].includes(item.severity) &&
+    typeof item.language === "string"
+  );
+}
+
+export function validateTldRecord(item: any): item is TldRecord {
+  return (
+    typeof item === "object" &&
+    item !== null &&
+    typeof item.tld === "string" &&
+    item.tld.startsWith(".") &&
+    item.tld.length > 1 &&
+    ["low", "medium", "high", "critical"].includes(item.severity)
+  );
+}
+
+export function validateTrustedDomainRecord(item: any): item is TrustedDomainRecord {
+  return (
+    typeof item === "object" &&
+    item !== null &&
+    typeof item.domain === "string" &&
+    item.domain.trim().length > 0 &&
+    !item.domain.includes("/") &&
+    !item.domain.includes(" ") &&
+    typeof item.category === "string" &&
+    typeof item.confidence === "number"
+  );
+}
+
+type CompiledKeyword = {
+  record: KeywordRecord;
+  re: RegExp;
+};
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Client-Side Intelligence Store.
+ *
+ * Implements persistent on-device storage using IndexedDB and in-memory
+ * Map/Trie indices for sub-millisecond synchronous threat lookups.
+ * Completely free of Node.js dependencies; works natively in Android WebView.
+ */
+export class ClientIntelligenceStore implements IntelligenceLookup {
+  private _status: ClientStoreStatus = "uninitialized";
+  private _metadata: ClientStoreMetadata = {
+    bundle_version: SEED_BUNDLE_METADATA.bundle_version,
+    sequence: SEED_BUNDLE_METADATA.sequence,
+    compiled_at: SEED_BUNDLE_METADATA.compiled_at,
+    expires_at: SEED_BUNDLE_METADATA.expires_at,
+    counts: { ...SEED_BUNDLE_METADATA.counts },
+    last_updated_at: new Date().toISOString(),
+  };
+  private _loadError: string | null = null;
+
+  // In-memory lookup tables
+  private _keywordList: CompiledKeyword[] = [];
+  private _tldMap = new Map<string, TldRecord>();
+  private _trustedDomainMap = new Map<string, TrustedDomainRecord>();
+
+  // IDB reference
+  private _idbFactory: IDBFactory | null = null;
+  private _db: IDBDatabase | null = null;
+
+  constructor(customIdb?: IDBFactory) {
+    this._idbFactory = customIdb || (typeof indexedDB !== "undefined" ? indexedDB : null);
+  }
+
+  // --- Getters ---
+
+  public get status(): ClientStoreStatus {
+    return this._status;
+  }
+
+  public get metadata(): ClientStoreMetadata {
+    return { ...this._metadata };
+  }
+
+  public get loadError(): string | null {
+    return this._loadError;
+  }
+
+  public get counts() {
+    return {
+      keywords: this._keywordList.length,
+      tlds: this._tldMap.size,
+      trustedDomains: this._trustedDomainMap.size,
+    };
+  }
+
+  public isStale(nowMs: number = Date.now()): boolean {
+    const expiry = new Date(this._metadata.expires_at).getTime();
+    return !isNaN(expiry) && nowMs >= expiry;
+  }
+
+  // --- Initialization ---
+
+  public async init(options: StoreInitOptions = {}): Promise<void> {
+    if (options.customIdb) {
+      this._idbFactory = options.customIdb;
+    }
+
+    const fallbackToSeed = options.fallbackToSeedOnError ?? true;
+
+    if (!this._idbFactory) {
+      // IndexedDB missing in this environment (e.g. strict private browsing or pure Node.js)
+      if (fallbackToSeed) {
+        this._loadError = "IndexedDB is not available in this environment; running from bundled seed intelligence.";
+        this._status = "degraded";
+        this._loadSeedIntoMemory();
+        return;
+      } else {
+        this._status = "error";
+        this._loadError = "IndexedDB is missing and seed fallback was disallowed.";
+        return;
+      }
+    }
+
+    try {
+      this._db = await this._openIdb();
+
+      if (options.forceSeed) {
+        await this._seedDatabase(this._db);
+      }
+
+      // Check if DB is already seeded
+      const hasMetadata = await this._hasMetadata(this._db);
+      if (!hasMetadata) {
+        await this._seedDatabase(this._db);
+      }
+
+      // Read from IndexedDB into memory
+      await this._loadFromIdb(this._db);
+      this._status = "ready";
+      this._loadError = null;
+    } catch (err: any) {
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      if (fallbackToSeed) {
+        this._loadError = `Failed to load IndexedDB (${errorMsg}); falling back to bundled seed intelligence.`;
+        this._status = "degraded";
+        this._loadSeedIntoMemory();
+      } else {
+        this._status = "error";
+        this._loadError = `Database initialization failed: ${errorMsg}`;
+      }
+    }
+  }
+
+  // --- Synchronous IntelligenceLookup Interface ---
+
+  public findKeywords(text: string): KeywordRecord[] {
+    if (!text || this._keywordList.length === 0) return [];
+    const lowerText = text.toLowerCase();
+    const matches: KeywordRecord[] = [];
+    const seenKeywords = new Set<string>();
+
+    for (const kw of this._keywordList) {
+      if (kw.re.test(lowerText)) {
+        if (!seenKeywords.has(kw.record.keyword.toLowerCase())) {
+          seenKeywords.add(kw.record.keyword.toLowerCase());
+          matches.push(kw.record);
+        }
+      }
+    }
+
+    return matches;
+  }
+
+  public checkTld(tld: string): TldRecord | null {
+    if (!tld) return null;
+    const normalized = tld.toLowerCase().trim();
+    return this._tldMap.get(normalized) || null;
+  }
+
+  public checkTrustedDomain(hostname: string): TrustedDomainRecord | null {
+    if (!hostname) return null;
+    const lowerHost = hostname.toLowerCase().replace(/^www\./, "").split("/")[0].split(":")[0];
+
+    // Strictly reject punycode lookalikes and non-ASCII domains
+    if (/[^\x00-\x7F]/.test(lowerHost) || lowerHost.startsWith("xn--") || lowerHost.includes(".xn--")) {
+      return null;
+    }
+
+    // Exact domain match
+    if (this._trustedDomainMap.has(lowerHost)) {
+      return this._trustedDomainMap.get(lowerHost)!;
+    }
+
+    // Apex domain check (e.g. en.wikipedia.org -> wikipedia.org)
+    const parts = lowerHost.split(".");
+    if (parts.length > 2) {
+      const lastTwo = parts.slice(-2).join(".");
+      if (PUBLIC_SUFFIXES.includes(lastTwo)) {
+        const apex3 = parts.slice(-3).join(".");
+        return this._trustedDomainMap.get(apex3) || null;
+      }
+
+      const apex = parts.slice(-2).join(".");
+      return this._trustedDomainMap.get(apex) || null;
+    }
+
+    return null;
+  }
+
+  // --- Updates ---
+
+  public async update(
+    manifest: AuthenticatedIntelligenceManifest,
+    payload: StoreUpdatePayload
+  ): Promise<boolean> {
+    // 1. Validate manifest integrity and sequence progression
+    const validation = validateManifestMetadata(manifest, this._metadata.sequence);
+    if (!validation.valid) {
+      throw new Error(`Update rejected: ${validation.reason}`);
+    }
+
+    // 2. Validate payload items
+    const validKeywords = (payload.keywords || []).filter(validateKeywordRecord);
+    const validTlds = (payload.tlds || []).filter(validateTldRecord);
+    const validDomains = (payload.trustedDomains || []).filter(validateTrustedDomainRecord);
+
+    const newMetadata: ClientStoreMetadata = {
+      bundle_version: manifest.bundle_version,
+      sequence: manifest.sequence,
+      compiled_at: manifest.compiled_at,
+      expires_at: manifest.expires_at,
+      counts: {
+        keywords: validKeywords.length > 0 ? validKeywords.length : this._metadata.counts.keywords,
+        tlds: validTlds.length > 0 ? validTlds.length : this._metadata.counts.tlds,
+        trusted_domains: validDomains.length > 0 ? validDomains.length : this._metadata.counts.trusted_domains,
+      },
+      last_updated_at: new Date().toISOString(),
+    };
+
+    // 3. Atomic persistence to IndexedDB
+    if (this._db) {
+      await this._persistUpdateToIdb(this._db, newMetadata, validKeywords, validTlds, validDomains);
+    }
+
+    // 4. Update in-memory lookup indices
+    if (validKeywords.length > 0) {
+      this._setKeywordsInMemory(validKeywords);
+    }
+    if (validTlds.length > 0) {
+      this._setTldsInMemory(validTlds);
+    }
+    if (validDomains.length > 0) {
+      this._setTrustedDomainsInMemory(validDomains);
+    }
+    this._metadata = newMetadata;
+    return true;
+  }
+
+  // --- Internal In-Memory Setters ---
+
+  private _setKeywordsInMemory(keywords: KeywordRecord[]): void {
+    const deduplicated = new Map<string, KeywordRecord>();
+    for (const kw of keywords) {
+      const key = kw.keyword.toLowerCase().trim();
+      if (!deduplicated.has(key)) {
+        deduplicated.set(key, kw);
+      } else {
+        // If duplicate keyword, preserve higher severity / higher weight
+        const existing = deduplicated.get(key)!;
+        if (kw.weight > existing.weight) {
+          deduplicated.set(key, kw);
+        }
+      }
+    }
+
+    this._keywordList = Array.from(deduplicated.values()).map((record) => ({
+      record,
+      re: new RegExp(`\\b${escapeRegex(record.keyword.toLowerCase())}\\b`, "i"),
+    }));
+  }
+
+  private _setTldsInMemory(tlds: TldRecord[]): void {
+    this._tldMap.clear();
+    for (const t of tlds) {
+      this._tldMap.set(t.tld.toLowerCase().trim(), t);
+    }
+  }
+
+  private _setTrustedDomainsInMemory(domains: TrustedDomainRecord[]): void {
+    this._trustedDomainMap.clear();
+    for (const d of domains) {
+      this._trustedDomainMap.set(d.domain.toLowerCase().trim(), d);
+    }
+  }
+
+  private _loadSeedIntoMemory(): void {
+    this._setKeywordsInMemory(SEED_KEYWORDS);
+    this._setTldsInMemory(SEED_TLDS);
+    this._setTrustedDomainsInMemory(SEED_TRUSTED_DOMAINS);
+    this._metadata = {
+      bundle_version: SEED_BUNDLE_METADATA.bundle_version,
+      sequence: SEED_BUNDLE_METADATA.sequence,
+      compiled_at: SEED_BUNDLE_METADATA.compiled_at,
+      expires_at: SEED_BUNDLE_METADATA.expires_at,
+      counts: { ...SEED_BUNDLE_METADATA.counts },
+      last_updated_at: new Date().toISOString(),
+    };
+  }
+
+  // --- Internal IndexedDB Operations ---
+
+  private _openIdb(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const request = this._idbFactory!.open(DB_NAME, DB_VERSION);
+
+      request.onupgradeneeded = (event) => {
+        const db = (event.target as IDBOpenDBRequest).result;
+        if (!db.objectStoreNames.contains(STORES.METADATA)) {
+          db.createObjectStore(STORES.METADATA, { keyPath: "key" });
+        }
+        if (!db.objectStoreNames.contains(STORES.KEYWORDS)) {
+          db.createObjectStore(STORES.KEYWORDS, { keyPath: "keyword" });
+        }
+        if (!db.objectStoreNames.contains(STORES.TLDS)) {
+          db.createObjectStore(STORES.TLDS, { keyPath: "tld" });
+        }
+        if (!db.objectStoreNames.contains(STORES.TRUSTED_DOMAINS)) {
+          db.createObjectStore(STORES.TRUSTED_DOMAINS, { keyPath: "domain" });
+        }
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("Failed to open IndexedDB"));
+    });
+  }
+
+  private _hasMetadata(db: IDBDatabase): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORES.METADATA, "readonly");
+      const store = tx.objectStore(STORES.METADATA);
+      const req = store.get("bundle_info");
+      req.onsuccess = () => resolve(Boolean(req.result));
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  private _seedDatabase(db: IDBDatabase): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(
+        [STORES.METADATA, STORES.KEYWORDS, STORES.TLDS, STORES.TRUSTED_DOMAINS],
+        "readwrite"
+      );
+
+      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => resolve();
+
+      const metaStore = tx.objectStore(STORES.METADATA);
+      metaStore.put({ key: "bundle_info", value: this._metadata });
+
+      const kwStore = tx.objectStore(STORES.KEYWORDS);
+      for (const kw of SEED_KEYWORDS) {
+        kwStore.put(kw);
+      }
+
+      const tldStore = tx.objectStore(STORES.TLDS);
+      for (const t of SEED_TLDS) {
+        tldStore.put(t);
+      }
+
+      const domainStore = tx.objectStore(STORES.TRUSTED_DOMAINS);
+      for (const d of SEED_TRUSTED_DOMAINS) {
+        domainStore.put(d);
+      }
+    });
+  }
+
+  private _loadFromIdb(db: IDBDatabase): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(
+        [STORES.METADATA, STORES.KEYWORDS, STORES.TLDS, STORES.TRUSTED_DOMAINS],
+        "readonly"
+      );
+
+      let metadataRecord: any = null;
+      let rawKeywords: any[] = [];
+      let rawTlds: any[] = [];
+      let rawDomains: any[] = [];
+
+      tx.objectStore(STORES.METADATA).get("bundle_info").onsuccess = (e: any) => {
+        metadataRecord = e.target.result?.value;
+      };
+
+      tx.objectStore(STORES.KEYWORDS).getAll().onsuccess = (e: any) => {
+        rawKeywords = e.target.result || [];
+      };
+
+      tx.objectStore(STORES.TLDS).getAll().onsuccess = (e: any) => {
+        rawTlds = e.target.result || [];
+      };
+
+      tx.objectStore(STORES.TRUSTED_DOMAINS).getAll().onsuccess = (e: any) => {
+        rawDomains = e.target.result || [];
+      };
+
+      tx.oncomplete = () => {
+        // Validate records before populating memory
+        const validKeywords = rawKeywords.filter(validateKeywordRecord);
+        const validTlds = rawTlds.filter(validateTldRecord);
+        const validDomains = rawDomains.filter(validateTrustedDomainRecord);
+
+        // Check for corruption: if stores were populated but 0 records valid, mark corruption
+        if (rawKeywords.length > 0 && validKeywords.length === 0) {
+          reject(new Error("Database corruption: all stored keyword records failed schema validation"));
+          return;
+        }
+
+        if (metadataRecord) {
+          this._metadata = metadataRecord;
+        }
+
+        this._setKeywordsInMemory(validKeywords);
+        this._setTldsInMemory(validTlds);
+        this._setTrustedDomainsInMemory(validDomains);
+        resolve();
+      };
+
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  private _persistUpdateToIdb(
+    db: IDBDatabase,
+    metadata: ClientStoreMetadata,
+    keywords: KeywordRecord[],
+    tlds: TldRecord[],
+    domains: TrustedDomainRecord[]
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(
+        [STORES.METADATA, STORES.KEYWORDS, STORES.TLDS, STORES.TRUSTED_DOMAINS],
+        "readwrite"
+      );
+
+      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => resolve();
+
+      tx.objectStore(STORES.METADATA).put({ key: "bundle_info", value: metadata });
+
+      if (keywords.length > 0) {
+        const kwStore = tx.objectStore(STORES.KEYWORDS);
+        for (const kw of keywords) {
+          kwStore.put(kw);
+        }
+      }
+
+      if (tlds.length > 0) {
+        const tldStore = tx.objectStore(STORES.TLDS);
+        for (const t of tlds) {
+          tldStore.put(t);
+        }
+      }
+
+      if (domains.length > 0) {
+        const domainStore = tx.objectStore(STORES.TRUSTED_DOMAINS);
+        for (const d of domains) {
+          domainStore.put(d);
+        }
+      }
+    });
+  }
+}
+
+/**
+ * Singleton client-side intelligence store instance.
+ */
+export const clientIntelligenceStore = new ClientIntelligenceStore();
