@@ -46,6 +46,24 @@ class MockIDBObjectStore {
     return req;
   }
 
+  clear() {
+    this._data.clear();
+    const req: any = { error: null };
+    setTimeout(() => req.onsuccess?.({ target: req }), 0);
+    return req;
+  }
+
+  delete(key: any) {
+    this._data.delete(key);
+    const req: any = { error: null };
+    setTimeout(() => req.onsuccess?.({ target: req }), 0);
+    return req;
+  }
+
+  createIndex() {
+    return {};
+  }
+
   // Test helper to inject corrupted raw records
   _injectRaw(key: any, val: any) {
     this._data.set(key, val);

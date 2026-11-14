@@ -254,6 +254,7 @@ export async function verifyPayloadIntegrity(
     keywords?: KeywordRecord[];
     tlds?: TldRecord[];
     trustedDomains?: TrustedDomainRecord[];
+    threatIndicators?: unknown[];
   }
 ): Promise<{ valid: true } | { valid: false; reason: string }> {
   // 1. Exact byte size check
@@ -279,15 +280,17 @@ export async function verifyPayloadIntegrity(
   const keywordCount = payloadData.keywords?.length || 0;
   const tldCount = payloadData.tlds?.length || 0;
   const domainCount = payloadData.trustedDomains?.length || 0;
+  const threatCount = payloadData.threatIndicators?.length || 0;
 
   if (
     keywordCount !== manifest.counts.keywords ||
     tldCount !== manifest.counts.tlds ||
-    domainCount !== manifest.counts.trusted_domains
+    domainCount !== manifest.counts.trusted_domains ||
+    (manifest.counts.threat_indicators !== undefined && threatCount !== manifest.counts.threat_indicators)
   ) {
     return {
       valid: false,
-      reason: `Record count mismatch: manifest declares (${manifest.counts.keywords} keywords, ${manifest.counts.tlds} TLDs, ${manifest.counts.trusted_domains} domains), but payload contains (${keywordCount} keywords, ${tldCount} TLDs, ${domainCount} domains)`,
+      reason: `Record count mismatch: manifest declares (${manifest.counts.keywords} keywords, ${manifest.counts.tlds} TLDs, ${manifest.counts.trusted_domains} domains, ${manifest.counts.threat_indicators ?? 0} threat indicators), but payload contains (${keywordCount} keywords, ${tldCount} TLDs, ${domainCount} domains, ${threatCount} threat indicators)`,
     };
   }
 

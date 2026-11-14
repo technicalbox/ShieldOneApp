@@ -120,6 +120,22 @@ export function runDeterministicIndicators(
           }
         }
       } catch {}
+
+      if (typeof lookup.checkThreatIndicator === "function") {
+        try {
+          const threat = lookup.checkThreatIndicator(input.url);
+          if (threat) {
+            indicators.push({
+              id: `threat-feed-${threat.category}`,
+              label: `Threat Intelligence: ${threat.category.toUpperCase()}`,
+              kind: "confirmed",
+              severity: threat.severity,
+              detail: `This address is a verified ${threat.category} indicator in the ShieldOne offline threat intelligence database (Confidence: ${threat.confidence_score}%).`,
+              matches: [input.url],
+            });
+          }
+        } catch {}
+      }
     }
 
     if (SUSPICIOUS_TLDS.test(input.url)) {
@@ -321,6 +337,29 @@ export function runDeterministicDecision(
       evidence,
       summary:
         "This content exhibits correlated high-risk indicator patterns commonly used in phishing, credential harvesting, or fraud attacks.",
+    };
+  }
+
+  // --- LAYER 3.5: Offline Threat Feed Intelligence (URLhaus / ThreatFox IOC Match) ---
+  const feedThreatInd = indicators.indicators.find((ind) => ind.id.startsWith("threat-feed-"));
+  if (feedThreatInd) {
+    const isCritical = feedThreatInd.severity === "critical" || feedThreatInd.severity === "high";
+    const category = feedThreatInd.id.replace("threat-feed-", "");
+    const verdict = category === "c2" || category === "malware" ? "malware" : "phishing";
+
+    reasoning.push({
+      step: "Offline Threat Intelligence DB",
+      detail: `Matched confirmed threat indicator in offline database: ${feedThreatInd.detail}`,
+    });
+
+    return {
+      shouldContinue: false,
+      verdict,
+      verdictLabel: `Offline Threat Intelligence (${category.toUpperCase()})`,
+      confidence: isCritical ? 95 : 85,
+      reasoning,
+      evidence,
+      summary: feedThreatInd.detail,
     };
   }
 

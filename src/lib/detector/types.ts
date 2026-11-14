@@ -24,7 +24,7 @@ export type DeterministicRule = {
 export type Indicator = {
   id: string;
   label: string;
-  kind: "confirmed" | "suspicious";
+  kind: EvidenceKind;
   severity: Severity;
   detail: string;
   matches: string[];
@@ -81,6 +81,18 @@ export type TldRecord = {
   notes?: string;
 };
 
+export type ClientThreatIndicator = {
+  indicator_id: string;
+  indicator_type: "url" | "domain" | "ip" | "keyword";
+  lookup_value: string;
+  raw_value?: string;
+  category: "malware" | "c2" | "phishing" | "scam" | "vulnerability";
+  severity: Severity;
+  confidence_score: number;
+  primary_family?: string;
+  expires_at: string;
+};
+
 /**
  * Interface allowing the portable detector to query intelligence sources
  * (in-memory maps, SQLite WASM, or server SQLite) without coupling to the storage engine.
@@ -89,6 +101,7 @@ export interface IntelligenceLookup {
   findKeywords(text: string): KeywordRecord[];
   checkTld(tld: string): TldRecord | null;
   checkTrustedDomain(hostname: string): TrustedDomainRecord | null;
+  checkThreatIndicator?(indicator: string): ClientThreatIndicator | null;
 }
 
 export type DecisionResult = {

@@ -225,7 +225,7 @@ Analyse this for the person who received it. Explain why, quote the exact words 
     if (fallbackEvidence.length === 0) {
       fallbackEvidence.push({
         quote: "No deterministic patterns matched",
-        tactic: "insufficient_evidence",
+        tactic: "insufficient_evidence" as any,
         explanation:
           "No known phishing or fraud indicators were detected in local intelligence, but external AI verification was unavailable. Do not assume this content is safe without independent confirmation.",
         severity: "info" as any,

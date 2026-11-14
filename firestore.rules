@@ -59,5 +59,57 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if false;
     }
+
+    // Threat Feed Manager collections (Stage 2.6.1)
+    match /feed_registry/{feedId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /feed_locks/{feedId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /feed_checkpoints/{feedId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /feed_snapshots/{snapshotId} {
+      allow read, write: if isAdmin();
+
+      match /staged_records/{recordId} {
+        allow read, write: if isAdmin();
+      }
+    }
+
+    match /threat_indicators/{indicatorId} {
+      // Backend/Admin roles can read all indicators (for bundle compilation, TTL checks, and pruning).
+      // Clients may ONLY read indicators belonging to the authoritative active snapshot pointer.
+      allow read: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.snapshot_id == get(/databases/$(database)/documents/feed_registry/$(resource.data.feed_id)).data.active_snapshot_id
+      );
+      allow write: if isAdmin();
+    }
+
+    match /indicator_observations/{obsId} {
+      // Ingestion metadata and raw observations are internal to the ingestion subsystem
+      allow read, write: if isAdmin();
+    }
+
+    match /revocation_tombstones/{indicatorId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /bundle_history/{bundleId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /vulnerability_catalog/{cveId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
   }
 }

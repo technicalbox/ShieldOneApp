@@ -9,6 +9,7 @@ const ThreatGraph = React.lazy(() => import("@/components/graph/threat-graph").t
 import { useGraphData } from "@/lib/intelligence/queries";
 import { collection, query, where, orderBy, getDocs, doc, updateDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase/client";
+import { AdminFeedDashboard } from "@/components/intelligence/AdminFeedDashboard";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -165,6 +166,11 @@ function AdminDashboard() {
             </section>
           </div>
           
+        </div>
+
+        {/* Threat Feed Manager & Intelligence Pipeline */}
+        <div className="mt-12">
+          <AdminFeedDashboard />
         </div>
       </div>
     </main>

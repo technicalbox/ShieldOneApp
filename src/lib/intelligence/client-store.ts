@@ -4,6 +4,7 @@ import type {
   Severity,
   TldRecord,
   TrustedDomainRecord,
+  ClientThreatIndicator,
 } from "../detector/types";
 import {
   type AuthenticatedIntelligenceManifest,
@@ -33,6 +34,7 @@ export interface ClientStoreMetadata {
     keywords: number;
     tlds: number;
     trusted_domains: number;
+    threat_indicators?: number;
   };
   last_updated_at: string;
 }
@@ -44,19 +46,25 @@ export type StoreInitOptions = {
 };
 
 export type StoreUpdatePayload = {
+  bundleType?: "full" | "delta";
+  baseSequence?: number;
   keywords?: KeywordRecord[];
   tlds?: TldRecord[];
   trustedDomains?: TrustedDomainRecord[];
+  threatIndicators?: ClientThreatIndicator[];
+  additions?: ClientThreatIndicator[];
+  tombstones?: Array<{ indicator_id: string; lookup_value: string }>;
 };
 
 const DB_NAME = "shieldone_intelligence";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORES = {
   METADATA: "metadata",
   KEYWORDS: "keywords",
   TLDS: "tlds",
   TRUSTED_DOMAINS: "trusted_domains",
+  THREAT_INDICATORS: "threat_indicators",
 } as const;
 
 const PUBLIC_SUFFIXES = ["gov.in", "nic.in", "co.uk", "ac.uk", "gov.uk", "com.au", "co.in", "org.uk"];
@@ -100,6 +108,21 @@ export function validateTrustedDomainRecord(item: any): item is TrustedDomainRec
   );
 }
 
+export function validateThreatIndicatorRecord(item: any): item is ClientThreatIndicator {
+  return (
+    typeof item === "object" &&
+    item !== null &&
+    typeof item.indicator_id === "string" &&
+    item.indicator_id.trim().length > 0 &&
+    ["url", "domain", "ip", "keyword"].includes(item.indicator_type) &&
+    typeof item.lookup_value === "string" &&
+    item.lookup_value.trim().length > 0 &&
+    ["malware", "c2", "phishing", "scam", "vulnerability"].includes(item.category) &&
+    ["low", "medium", "high", "critical", "info"].includes(item.severity) &&
+    typeof item.confidence_score === "number"
+  );
+}
+
 type CompiledKeyword = {
   record: KeywordRecord;
   re: RegExp;
@@ -133,6 +156,7 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
   private _keywordList: CompiledKeyword[] = [];
   private _tldMap = new Map<string, TldRecord>();
   private _trustedDomainMap = new Map<string, TrustedDomainRecord>();
+  private _threatIndicatorMap = new Map<string, ClientThreatIndicator>();
 
   // IDB reference
   private _idbFactory: IDBFactory | null = null;
@@ -165,11 +189,11 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
     return !isNaN(expiryMs) && Date.now() >= expiryMs;
   }
 
-  public get isStale(): boolean {
+  public isStale(nowMs: number = Date.now()): boolean {
     const compiledMs = new Date(this._metadata.compiled_at).getTime();
-    const ageMs = Date.now() - compiledMs;
-    // Considered stale if compiled > 30 days ago or if already expired
-    return ageMs > 30 * 24 * 60 * 60 * 1000 || this.isExpired;
+    const ageMs = nowMs - compiledMs;
+    const expiryMs = new Date(this._metadata.expires_at).getTime();
+    return ageMs > 30 * 24 * 60 * 60 * 1000 || (!isNaN(expiryMs) && nowMs >= expiryMs);
   }
 
   public get counts() {
@@ -177,12 +201,8 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
       keywords: this._keywordList.length,
       tlds: this._tldMap.size,
       trustedDomains: this._trustedDomainMap.size,
+      threatIndicators: this._threatIndicatorMap.size,
     };
-  }
-
-  public isStale(nowMs: number = Date.now()): boolean {
-    const expiry = new Date(this._metadata.expires_at).getTime();
-    return !isNaN(expiry) && nowMs >= expiry;
   }
 
   // --- Initialization ---
@@ -294,6 +314,44 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
     return null;
   }
 
+  public checkThreatIndicator(target: string): ClientThreatIndicator | null {
+    if (!target || this._threatIndicatorMap.size === 0) return null;
+    const clean = target.trim();
+    if (!clean) return null;
+
+    // 1. Direct match on lookup_value
+    const direct = this._threatIndicatorMap.get(clean.toLowerCase());
+    if (direct) return direct;
+
+    // 2. If target is a URL, check canonical variations
+    if (clean.includes("://") || clean.startsWith("www.")) {
+      try {
+        const parsed = new URL(clean.includes("://") ? clean : `http://${clean}`);
+        const host = parsed.hostname.toLowerCase();
+
+        // Check host match (e.g. domain indicator)
+        const hostMatch = this._threatIndicatorMap.get(host);
+        if (hostMatch) return hostMatch;
+
+        // Check exact URL without fragment
+        const urlWithoutFragment = clean.split("#")[0].toLowerCase();
+        const urlMatch = this._threatIndicatorMap.get(urlWithoutFragment);
+        if (urlMatch) return urlMatch;
+
+        // Check URL without query string
+        const urlWithoutQuery = clean.split("?")[0].split("#")[0].toLowerCase();
+        const baseMatch = this._threatIndicatorMap.get(urlWithoutQuery);
+        if (baseMatch) return baseMatch;
+      } catch {}
+    } else {
+      // Check domain match
+      const hostMatch = this._threatIndicatorMap.get(clean.toLowerCase());
+      if (hostMatch) return hostMatch;
+    }
+
+    return null;
+  }
+
   // --- Updates ---
 
   /**
@@ -348,6 +406,9 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
       const validKeywords = (payloadData.keywords || []).filter(validateKeywordRecord);
       const validTlds = (payloadData.tlds || []).filter(validateTldRecord);
       const validDomains = (payloadData.trustedDomains || []).filter(validateTrustedDomainRecord);
+      const validThreatIndicators = (payloadData.threatIndicators || []).filter(validateThreatIndicatorRecord);
+      const validAdditions = (payloadData.additions || []).filter(validateThreatIndicatorRecord);
+      const validTombstones = payloadData.tombstones || [];
 
       const newMetadata: ClientStoreMetadata = {
         bundle_version: manifest.bundle_version,
@@ -355,22 +416,40 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
         compiled_at: manifest.compiled_at,
         expires_at: manifest.expires_at,
         counts: {
-          keywords: validKeywords.length,
-          tlds: validTlds.length,
-          trusted_domains: validDomains.length,
+          keywords: validKeywords.length > 0 ? validKeywords.length : this._metadata.counts.keywords,
+          tlds: validTlds.length > 0 ? validTlds.length : this._metadata.counts.tlds,
+          trusted_domains: validDomains.length > 0 ? validDomains.length : this._metadata.counts.trusted_domains,
+          threat_indicators:
+            validThreatIndicators.length > 0
+              ? validThreatIndicators.length
+              : manifest.counts.threat_indicators ?? this._threatIndicatorMap.size,
         },
         last_updated_at: new Date().toISOString(),
       };
 
       // 5. Staged atomic persistence to IndexedDB
       if (this._db) {
-        await this._persistUpdateToIdb(this._db, newMetadata, validKeywords, validTlds, validDomains);
+        await this._persistUpdateToIdb(
+          this._db,
+          newMetadata,
+          validKeywords,
+          validTlds,
+          validDomains,
+          validThreatIndicators,
+          { additions: validAdditions, tombstones: validTombstones }
+        );
       }
 
       // 6. Only commit to in-memory lookup indices after successful persistent transaction
-      this._setKeywordsInMemory(validKeywords);
-      this._setTldsInMemory(validTlds);
-      this._setTrustedDomainsInMemory(validDomains);
+      if (validKeywords.length > 0) this._setKeywordsInMemory(validKeywords);
+      if (validTlds.length > 0) this._setTldsInMemory(validTlds);
+      if (validDomains.length > 0) this._setTrustedDomainsInMemory(validDomains);
+      if (validThreatIndicators.length > 0) {
+        this._setThreatIndicatorsInMemory(validThreatIndicators);
+      } else if (validAdditions.length > 0 || validTombstones.length > 0) {
+        this._applyDeltaIndicatorsInMemory(validAdditions, validTombstones);
+      }
+
       this._metadata = newMetadata;
       this._lastUpdateError = null;
 
@@ -410,6 +489,9 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
       const validKeywords = (payload.keywords || []).filter(validateKeywordRecord);
       const validTlds = (payload.tlds || []).filter(validateTldRecord);
       const validDomains = (payload.trustedDomains || []).filter(validateTrustedDomainRecord);
+      const validThreatIndicators = (payload.threatIndicators || []).filter(validateThreatIndicatorRecord);
+      const validAdditions = (payload.additions || []).filter(validateThreatIndicatorRecord);
+      const validTombstones = payload.tombstones || [];
 
       const newMetadata: ClientStoreMetadata = {
         bundle_version: manifest.bundle_version,
@@ -420,17 +502,34 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
           keywords: validKeywords.length > 0 ? validKeywords.length : this._metadata.counts.keywords,
           tlds: validTlds.length > 0 ? validTlds.length : this._metadata.counts.tlds,
           trusted_domains: validDomains.length > 0 ? validDomains.length : this._metadata.counts.trusted_domains,
+          threat_indicators:
+            validThreatIndicators.length > 0
+              ? validThreatIndicators.length
+              : manifest.counts.threat_indicators ?? this._threatIndicatorMap.size,
         },
         last_updated_at: new Date().toISOString(),
       };
 
       if (this._db) {
-        await this._persistUpdateToIdb(this._db, newMetadata, validKeywords, validTlds, validDomains);
+        await this._persistUpdateToIdb(
+          this._db,
+          newMetadata,
+          validKeywords,
+          validTlds,
+          validDomains,
+          validThreatIndicators,
+          { additions: validAdditions, tombstones: validTombstones }
+        );
       }
 
       if (validKeywords.length > 0) this._setKeywordsInMemory(validKeywords);
       if (validTlds.length > 0) this._setTldsInMemory(validTlds);
       if (validDomains.length > 0) this._setTrustedDomainsInMemory(validDomains);
+      if (validThreatIndicators.length > 0) {
+        this._setThreatIndicatorsInMemory(validThreatIndicators);
+      } else if (validAdditions.length > 0 || validTombstones.length > 0) {
+        this._applyDeltaIndicatorsInMemory(validAdditions, validTombstones);
+      }
       this._metadata = newMetadata;
       this._lastUpdateError = null;
       return true;
@@ -477,6 +576,25 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
     }
   }
 
+  private _setThreatIndicatorsInMemory(indicators: ClientThreatIndicator[]): void {
+    this._threatIndicatorMap.clear();
+    for (const ind of indicators) {
+      this._threatIndicatorMap.set(ind.lookup_value.toLowerCase().trim(), ind);
+    }
+  }
+
+  private _applyDeltaIndicatorsInMemory(
+    additions: ClientThreatIndicator[],
+    tombstones: Array<{ indicator_id: string; lookup_value: string }>
+  ): void {
+    for (const add of additions) {
+      this._threatIndicatorMap.set(add.lookup_value.toLowerCase().trim(), add);
+    }
+    for (const tomb of tombstones) {
+      this._threatIndicatorMap.delete(tomb.lookup_value.toLowerCase().trim());
+    }
+  }
+
   private _loadSeedIntoMemory(): void {
     this._setKeywordsInMemory(SEED_KEYWORDS);
     this._setTldsInMemory(SEED_TLDS);
@@ -510,6 +628,13 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
         }
         if (!db.objectStoreNames.contains(STORES.TRUSTED_DOMAINS)) {
           db.createObjectStore(STORES.TRUSTED_DOMAINS, { keyPath: "domain" });
+        }
+        if (!db.objectStoreNames.contains(STORES.THREAT_INDICATORS)) {
+          const indStore = db.createObjectStore(STORES.THREAT_INDICATORS, { keyPath: "lookup_value" });
+          if (indStore && typeof indStore.createIndex === "function") {
+            indStore.createIndex("by_id", "indicator_id", { unique: false });
+            indStore.createIndex("by_type", "indicator_type", { unique: false });
+          }
         }
       };
 
@@ -560,15 +685,23 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
 
   private _loadFromIdb(db: IDBDatabase): Promise<void> {
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(
-        [STORES.METADATA, STORES.KEYWORDS, STORES.TLDS, STORES.TRUSTED_DOMAINS],
-        "readonly"
-      );
+      const storeNames: string[] = [
+        STORES.METADATA,
+        STORES.KEYWORDS,
+        STORES.TLDS,
+        STORES.TRUSTED_DOMAINS,
+      ];
+      if (db.objectStoreNames.contains(STORES.THREAT_INDICATORS)) {
+        storeNames.push(STORES.THREAT_INDICATORS);
+      }
+
+      const tx = db.transaction(storeNames, "readonly");
 
       let metadataRecord: any = null;
       let rawKeywords: any[] = [];
       let rawTlds: any[] = [];
       let rawDomains: any[] = [];
+      let rawIndicators: any[] = [];
 
       tx.objectStore(STORES.METADATA).get("bundle_info").onsuccess = (e: any) => {
         metadataRecord = e.target.result?.value;
@@ -586,11 +719,18 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
         rawDomains = e.target.result || [];
       };
 
+      if (db.objectStoreNames.contains(STORES.THREAT_INDICATORS)) {
+        tx.objectStore(STORES.THREAT_INDICATORS).getAll().onsuccess = (e: any) => {
+          rawIndicators = e.target.result || [];
+        };
+      }
+
       tx.oncomplete = () => {
         // Validate records before populating memory
         const validKeywords = rawKeywords.filter(validateKeywordRecord);
         const validTlds = rawTlds.filter(validateTldRecord);
         const validDomains = rawDomains.filter(validateTrustedDomainRecord);
+        const validIndicators = rawIndicators.filter(validateThreatIndicatorRecord);
 
         // Check for corruption: if stores were populated but 0 records valid, mark corruption
         if (rawKeywords.length > 0 && validKeywords.length === 0) {
@@ -605,6 +745,7 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
         this._setKeywordsInMemory(validKeywords);
         this._setTldsInMemory(validTlds);
         this._setTrustedDomainsInMemory(validDomains);
+        this._setThreatIndicatorsInMemory(validIndicators);
         resolve();
       };
 
@@ -617,13 +758,25 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
     metadata: ClientStoreMetadata,
     keywords: KeywordRecord[],
     tlds: TldRecord[],
-    domains: TrustedDomainRecord[]
+    domains: TrustedDomainRecord[],
+    threatIndicators?: ClientThreatIndicator[],
+    delta?: {
+      additions?: ClientThreatIndicator[];
+      tombstones?: Array<{ indicator_id: string; lookup_value: string }>;
+    }
   ): Promise<void> {
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(
-        [STORES.METADATA, STORES.KEYWORDS, STORES.TLDS, STORES.TRUSTED_DOMAINS],
-        "readwrite"
-      );
+      const storeNames: string[] = [
+        STORES.METADATA,
+        STORES.KEYWORDS,
+        STORES.TLDS,
+        STORES.TRUSTED_DOMAINS,
+      ];
+      if (db.objectStoreNames.contains(STORES.THREAT_INDICATORS)) {
+        storeNames.push(STORES.THREAT_INDICATORS);
+      }
+
+      const tx = db.transaction(storeNames, "readwrite");
 
       tx.onerror = () => reject(tx.error);
       tx.oncomplete = () => resolve();
@@ -648,6 +801,29 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
         const domainStore = tx.objectStore(STORES.TRUSTED_DOMAINS);
         for (const d of domains) {
           domainStore.put(d);
+        }
+      }
+
+      if (db.objectStoreNames.contains(STORES.THREAT_INDICATORS)) {
+        const indStore = tx.objectStore(STORES.THREAT_INDICATORS);
+        if (threatIndicators && threatIndicators.length > 0) {
+          // Full snapshot application: atomically rewrite threat_indicators
+          // Stage 2.5 stores (keywords, tlds, trusted_domains) are preserved untouched
+          indStore.clear();
+          for (const ind of threatIndicators) {
+            indStore.put(ind);
+          }
+        } else if (delta) {
+          if (delta.additions && delta.additions.length > 0) {
+            for (const add of delta.additions) {
+              indStore.put(add);
+            }
+          }
+          if (delta.tombstones && delta.tombstones.length > 0) {
+            for (const tomb of delta.tombstones) {
+              indStore.delete(tomb.lookup_value);
+            }
+          }
         }
       }
     });
