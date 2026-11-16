@@ -148,14 +148,35 @@
 
   html {
     -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
+    text-rendering: auto;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     background-color: var(--color-deep);
     color: var(--color-foreground);
     font-family: var(--font-sans);
-    font-feature-settings: "ss01" on, "cv01" on;
+    min-height: 100%;
+  }
+
+  input, textarea, select {
+    text-rendering: auto !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-feature-settings: normal !important;
+    font-variation-settings: normal !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    caret-color: #38bdf8 !important;
+    color-scheme: dark;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #ffffff !important;
+    -webkit-box-shadow: 0 0 0px 1000px #0e1e38 inset !important;
+    transition: background-color 5000s ease-in-out 0s;
+    caret-color: #38bdf8 !important;
   }
 
   ::selection {
@@ -178,27 +199,43 @@
   box-shadow: var(--shadow-lifted);
 }
 
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+@utility pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
 @utility display-xl {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(2.75rem, 9vw, 8.5rem);
-  line-height: 0.92;
+  font-size: clamp(2rem, 8vw, 8.5rem);
+  line-height: 0.95;
   letter-spacing: -0.035em;
 }
 
 @utility display-lg {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(2.25rem, 6vw, 5rem);
-  line-height: 0.96;
+  font-size: clamp(1.75rem, 5.5vw, 5rem);
+  line-height: 0.98;
   letter-spacing: -0.03em;
 }
 
 @utility display-md {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(1.75rem, 3.4vw, 2.9rem);
-  line-height: 1.04;
+  font-size: clamp(1.5rem, 3.2vw, 2.9rem);
+  line-height: 1.05;
   letter-spacing: -0.02em;
 }
 

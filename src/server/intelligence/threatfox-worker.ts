@@ -521,3 +521,68 @@ export class ThreatFoxIngestionWorker {
     }
   }
 }
+
+/**
+ * Searches ThreatFox API for a specific IOC.
+ * Endpoint: POST https://threatfox-api.abuse.ch/api/v1/
+ * Strictly respects the 6-month active-data expiration rule.
+ */
+export async function lookupThreatFoxApi(
+  searchTerm: string,
+  authKey?: string
+): Promise<{
+  query_status: "ok" | "no_result" | "illegal_search_term";
+  data?: Array<{
+    id: string;
+    ioc: string;
+    threat_type: string;
+    malware_printable: string;
+    confidence_level: number;
+    first_seen_utc: string;
+    last_seen_utc?: string | null;
+    is_expired?: boolean;
+  }>;
+} | null> {
+  const apiKey = authKey || process.env.ABUSECH_AUTH_KEY || process.env.THREATFOX_AUTH_KEY;
+  try {
+    const payload = JSON.stringify({
+      query: "search_ioc",
+      search_term: searchTerm.trim(),
+      exact_match: true,
+    });
+    const response = await safeFetchFeed("https://threatfox-api.abuse.ch/api/v1/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(apiKey ? { "Auth-Key": apiKey } : {}),
+      },
+      body: payload,
+    });
+    const result = JSON.parse(response.body.toString("utf-8"));
+    if (result.query_status === "ok" && Array.isArray(result.data)) {
+      // ThreatFox May 2025 policy: IOCs older than 6 months are expired
+      const sixMonthsAgo = Date.now() - 180 * 24 * 3600 * 1000;
+      const data = result.data.map((item: any) => {
+        const lastSeenMs = item.last_seen_utc
+          ? new Date(item.last_seen_utc).getTime()
+          : new Date(item.first_seen_utc).getTime();
+        const is_expired = !isNaN(lastSeenMs) && lastSeenMs < sixMonthsAgo;
+        return {
+          id: String(item.id || item.ioc_id),
+          ioc: String(item.ioc || item.ioc_value),
+          threat_type: String(item.threat_type || "botnet_cc"),
+          malware_printable: String(item.malware_printable || item.malware_alias || "unknown"),
+          confidence_level: parseInt(item.confidence_level || 50, 10),
+          first_seen_utc: item.first_seen_utc,
+          last_seen_utc: item.last_seen_utc,
+          is_expired,
+        };
+      });
+      return { query_status: "ok", data };
+    }
+    return { query_status: result.query_status || "no_result" };
+  } catch {
+    return null;
+  }
+}
+

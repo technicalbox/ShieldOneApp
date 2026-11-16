@@ -565,4 +565,45 @@ describe("Stage 2.5 — Authenticated Intelligence Updates & Cryptographic Verif
     expect(store.metadata.sequence).toBe(2);
     expect(store.findKeywords("crypto gift").length).toBe(1);
   });
+
+  // 17. Delta Sequence Gap Rejection & Safe Full Snapshot Fallback Requirement
+  it("rejects delta update when baseSequence does not match store sequence (delta gap)", async () => {
+    // Current store sequence is 1. We create a delta bundle with baseSequence 5 (gap!).
+    const deltaBundle = await createSignedBundle({
+      bundleVersion: "2026.11.17.01",
+      sequence: 6,
+      privateKeyPkcs8Hex: ROOT_PRIV_HEX,
+      keyId: "shieldone-root-2026",
+      payloadData: {
+        bundleType: "delta",
+        baseSequence: 5, // Gap: expected 1, received 5
+        keywords: [],
+        tlds: [],
+        trustedDomains: [],
+        additions: [
+          {
+            indicator_id: "ioc_delta_gap_1",
+            indicator_type: "url",
+            lookup_value: "delta-gap-phish.xyz",
+            severity: "critical",
+            category: "phishing",
+            confidence: 90,
+            first_seen: new Date().toISOString(),
+            last_seen: new Date().toISOString(),
+          },
+        ],
+      },
+    });
+
+    await expect(
+      store.applyAuthenticatedUpdate(
+        deltaBundle.manifest,
+        deltaBundle.payloadBytes,
+        deltaBundle.payloadData
+      )
+    ).rejects.toThrow(/Delta sequence gap detected.*Full bundle required/);
+
+    // Verify database remains untouched at sequence 1
+    expect(store.metadata.sequence).toBe(1);
+  });
 });

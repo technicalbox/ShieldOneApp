@@ -10,6 +10,7 @@ import type {
 } from "./types";
 import { RULES, SCRIPT_TESTS, SEVERITY_WEIGHT, SUSPICIOUS_TLDS } from "./rules";
 import { evaluateUrlSecurity } from "./url-security";
+import { normalizeObfuscatedText } from "./sanitizer";
 
 /* ---------------------------------------------------------------- input -- */
 
@@ -51,7 +52,9 @@ export function runDeterministicIndicators(
   input: { text: string; url: string | null },
   lookup?: IntelligenceLookup
 ): IndicatorOutput {
-  const haystack = [input.text, input.url ?? ""].filter(Boolean).join("\n");
+  const rawHaystack = [input.text, input.url ?? ""].filter(Boolean).join("\n");
+  const normalizedHaystack = normalizeObfuscatedText(rawHaystack);
+  const haystack = `${rawHaystack}\n${normalizedHaystack}`;
   const indicators: Indicator[] = [];
 
   // 1. Regex Rules
@@ -309,6 +312,204 @@ export function runDeterministicDecision(
     if (ind.id === "homoglyph") {
       hasHomoglyph = true;
     }
+  }
+
+  // Specialized High-Precision Indian Cyber Fraud Rules
+  const upiPinFraudInd = indicators.indicators.find((i) => i.id === "upi-pin-fraud");
+  if (upiPinFraudInd) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (UPI Fraud Protection)",
+      detail: "UPI PIN entry requested to receive funds. A UPI PIN is technically and strictly used only to authorize debits.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "fraud",
+      verdictLabel: "Critical Threat: UPI PIN Receive Trap",
+      confidence: 98,
+      reasoning,
+      evidence,
+      summary: "Critical Risk: Demands your UPI PIN to receive money. UPI PIN is only ever entered to SEND money. Sharing your PIN allows the scammer to drain your account.",
+    };
+  }
+
+  const credHarvestInd = indicators.indicators.find((i) => i.id === "credential-harvesting");
+  if (credHarvestInd && (hasCredentialDemand || /otp|pin|cvv|password/i.test(context?.text || ""))) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (Credential Defense)",
+      detail: "Direct request or pressure to share OTP, PIN, password, or CVV.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "phishing",
+      verdictLabel: "Critical Threat: OTP / Credential Harvesting",
+      confidence: 98,
+      reasoning,
+      evidence,
+      summary: "Critical Risk: Asks you to share your OTP, PIN, or password. Genuine banks and organizations will NEVER request your OTP or security credentials.",
+    };
+  }
+
+  const kycInd = indicators.indicators.find((i) => i.id === "kyc-threat");
+  if (kycInd && (hasUrgency || hasCoercionOrFear || hasSuspiciousLinkOrTld || urlsToCheck.length > 0 || /blocked|immediately|today/i.test(context?.text || ""))) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (Banking Protection)",
+      detail: "Impersonates bank KYC verification combined with imminent account block or service suspension threat.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "phishing",
+      verdictLabel: "High Risk: Fake KYC & Account Block Extortion",
+      confidence: 95,
+      reasoning,
+      evidence,
+      summary: "High Risk: Threatens that your bank account will be blocked unless you complete immediate KYC or update details. Banks do not issue instant account block threats via SMS.",
+    };
+  }
+
+  const utilityInd = indicators.indicators.find((i) => i.id === "utility-threat");
+  if (utilityInd) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (Utility Scam Defense)",
+      detail: "Electricity disconnection threat detected pressuring victim to call unverified number or click link.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "fraud",
+      verdictLabel: "High Risk: Electricity Disconnection Scam",
+      confidence: 95,
+      reasoning,
+      evidence,
+      summary: "High Risk: Threatens imminent power or utility cutoff due to unpaid bill. Discoms never send sudden cutoff notices with personal phone numbers to call.",
+    };
+  }
+
+  const parcelInd = indicators.indicators.find((i) => i.id === "parcel-delivery");
+  if (parcelInd && (hasPaymentDemand || hasSuspiciousLinkOrTld || urlsToCheck.length > 0 || /pay|reschedule|fee/i.test(context?.text || ""))) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (Delivery Fraud)",
+      detail: "Parcel on hold notification demanding payment or address update.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "phishing",
+      verdictLabel: "High Risk: Postal / Parcel Delivery Scam",
+      confidence: 92,
+      reasoning,
+      evidence,
+      summary: "High Risk: Claims a parcel or package is on hold and requests a fee or address verification link to reschedule.",
+    };
+  }
+
+  const lotteryInd = indicators.indicators.find((i) => i.id === "lottery-prize");
+  if (lotteryInd && (hasPaymentDemand || /fee|processing|pay/i.test(context?.text || ""))) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (Advance Fee Fraud)",
+      detail: "Lottery or prize win combined with advance fee or processing fee demand.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "fraud",
+      verdictLabel: "High Risk: Lottery / Advance Fee Fraud",
+      confidence: 95,
+      reasoning,
+      evidence,
+      summary: "High Risk: Claims you won a lottery or reward, but demands an upfront processing fee or tax payment to release it.",
+    };
+  }
+
+  const jobInd = indicators.indicators.find((i) => i.id === "job-task-scam");
+  if (jobInd) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (Task Investment Fraud)",
+      detail: "Unsolicited part-time job or high daily earning offer for simple online tasks.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "fraud",
+      verdictLabel: "High Risk: Part-Time Job / Task Scam",
+      confidence: 92,
+      reasoning,
+      evidence,
+      summary: "High Risk: Offers guaranteed daily income for part-time online tasks or Telegram review schemes. Typically leads to prepaid task fraud.",
+    };
+  }
+
+  const digitalArrestInd = indicators.indicators.find((i) => i.id === "digital-arrest-authority");
+  if (digitalArrestInd) {
+    reasoning.push({
+      step: "Deterministic Rule Engine (Digital Arrest Extortion)",
+      detail: "Police, customs, or court authority impersonation with arrest or legal threat.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "fraud",
+      verdictLabel: "Critical: Digital Arrest / Extortion Threat",
+      confidence: 98,
+      reasoning,
+      evidence,
+      summary: "Critical Risk: False claim of digital arrest, customs parcel seizure, or illegal activity. Law enforcement agencies never arrest or conduct court proceedings over phone/video calls.",
+    };
+  }
+
+  const creditInd = indicators.indicators.find((i) => i.id === "fake-credit-alert");
+  if (creditInd) {
+    if (hasSuspiciousLinkOrTld || urlsToCheck.length > 0 || hasCredentialDemand || /click|claim|claim your/i.test(context?.text || "")) {
+      reasoning.push({
+        step: "Deterministic Rule Engine (Fake Credit Phishing Lure)",
+        detail: "Deposit / credit alert combined with external link or claim call-to-action.",
+      });
+      return {
+        shouldContinue: false,
+        verdict: "phishing",
+        verdictLabel: "High Risk: Fake Credit Phishing Lure",
+        confidence: 96,
+        reasoning,
+        evidence,
+        summary: "High Risk: Claims funds were credited to your account and pushes you to an external link to claim or access them. Genuine banks never require you to click a link to receive a deposit.",
+      };
+    }
+
+    if (!hasCredentialDemand && !hasCoercionOrFear) {
+      reasoning.push({
+        step: "Contextual Financial Notification Analysis",
+        detail: "Incoming bank deposit / credit alert detected without verified bank sender metadata.",
+      });
+      return {
+        shouldContinue: false,
+        verdict: "suspicious",
+        verdictLabel: "Bank Credit Alert — Unverified Sender",
+        confidence: 75,
+        reasoning,
+        evidence,
+        summary: "This message indicates an incoming bank deposit or credit. Without official bank SMS headers or independent confirmation, ShieldOne cannot confirm that funds have actually settled. Fraudsters frequently send fake credit alerts to trick victims into believing money was sent.",
+      };
+    }
+  }
+
+  // Genuine bank transaction notification (debit alert with no red flags)
+  const rawTextLower = (context?.text || "").toLowerCase();
+  const isStandardDebitAlert =
+    (rawTextLower.includes("debited by") || rawTextLower.includes("debited with") || rawTextLower.includes("a/c debited") || rawTextLower.includes("withdrawn")) &&
+    !hasCredentialDemand &&
+    !hasCoercionOrFear &&
+    !hasSuspiciousLinkOrTld &&
+    !hasUrgency &&
+    indicators.indicators.length <= 1;
+
+  if (isStandardDebitAlert) {
+    reasoning.push({
+      step: "Contextual Financial Notification Analysis",
+      detail: "Legitimate bank debit transaction notification pattern with standard reference and no scam indicators.",
+    });
+    return {
+      shouldContinue: false,
+      verdict: "safe",
+      verdictLabel: "Standard Bank Transaction Alert",
+      confidence: 85,
+      reasoning,
+      evidence,
+      summary: "This matches the structure of a standard bank debit notification. No suspicious links, credential requests, or urgent manipulation tactics were detected.",
+    };
   }
 
   // An attack MUST have a call-to-action (credential demand, payment demand, or link/redirection).

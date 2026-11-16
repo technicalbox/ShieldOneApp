@@ -17,7 +17,7 @@ export function NotificationsPanel() {
 
   return (
     <Reveal delay={0.25}>
-      <section aria-labelledby="notifications-heading" className="glass rounded-2xl p-6 md:p-8">
+      <section aria-labelledby="notifications-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Bell className="size-5 text-signal" aria-hidden />

@@ -9,7 +9,7 @@ export type Severity = (typeof SEVERITIES)[number];
 export const EVIDENCE_KINDS = ["confirmed", "suspicious", "missing"] as const;
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
 
-export const VERDICTS = ["safe", "spam", "fraud", "phishing", "malware", "unknown"] as const;
+export const VERDICTS = ["safe", "caution", "suspicious", "spam", "fraud", "phishing", "malware", "unknown"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
 export type DeterministicRule = {

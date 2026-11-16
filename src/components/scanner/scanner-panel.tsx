@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
-import jsQR from "jsqr";
-import { Camera, FileImage, Link2, QrCode, ScanLine, Upload, X } from "lucide-react";
+import { decodeDataUrl } from "@/mobile/lib/qr";
+import { Camera, FileImage, Link2, QrCode, ScanLine, ShieldCheck, Upload, X } from "lucide-react";
 import { Action } from "@/components/primitives/action";
 import { cn } from "@/lib/utils";
 import type { ScanInputType, ScanRequest } from "@/lib/scan/types";
@@ -69,20 +69,7 @@ async function fileToDataUrl(file: File): Promise<string> {
 }
 
 async function decodeQr(dataUrl: string): Promise<string | null> {
-  const image = new Image();
-  image.src = dataUrl;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  const width = Math.min(image.naturalWidth, 1400);
-  const scale = width / image.naturalWidth;
-  canvas.width = width;
-  canvas.height = Math.round(image.naturalHeight * scale);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const result = jsQR(pixels.data, pixels.width, pixels.height);
-  return result?.data ?? null;
+  return decodeDataUrl(dataUrl);
 }
 
 /** The four ways into a scan, in one composed surface. */
@@ -95,12 +82,14 @@ export function ScannerPanel({
   const [mode, setMode] = useState<ScanInputType>(initialMode);
   const [text, setText] = useState("");
   const [url, setUrl] = useState("");
+  const [allowCloudAi, setAllowCloudAi] = useState(false);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [imageName, setImageName] = useState<string | null>(null);
   const [decoded, setDecoded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const clearImage = () => {
     setImageDataUrl(null);
@@ -112,6 +101,7 @@ export function ScannerPanel({
     setMode(next);
     setError(null);
     clearImage();
+    setAllowCloudAi(false);
     onReset();
   };
 
@@ -150,30 +140,34 @@ export function ScannerPanel({
 
   const handleCamera = useCallback(async () => {
     setError(null);
-    try {
-      const result = await capturePhotoFromCamera();
-      if (!result) return;
-      const optimized = await downscaleAndOptimizeImage(result.dataUrl);
-      setImageDataUrl(optimized);
-      setImageName(result.name);
+    if (isNativePlatform()) {
+      try {
+        const result = await capturePhotoFromCamera();
+        if (!result) return;
+        const optimized = await downscaleAndOptimizeImage(result.dataUrl);
+        setImageDataUrl(optimized);
+        setImageName(result.name);
 
-      if (mode === "qr") {
-        try {
-          const value = await decodeQr(optimized);
-          if (!value) {
-            setDecoded(null);
-            setError("No QR code was detected in the captured photo.");
-            return;
+        if (mode === "qr") {
+          try {
+            const value = await decodeQr(optimized);
+            if (!value) {
+              setDecoded(null);
+              setError("No QR code was detected in the captured photo.");
+              return;
+            }
+            setDecoded(value);
+          } catch {
+            setError("That QR photo could not be decoded.");
           }
-          setDecoded(value);
-        } catch {
-          setError("That QR photo could not be decoded.");
         }
+        return;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn("Native camera failed, falling back to camera input:", msg);
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
     }
+    cameraInputRef.current?.click();
   }, [mode]);
 
   const submit = () => {
@@ -183,7 +177,11 @@ export function ScannerPanel({
         setError("Paste a little more of the message so there is something to analyse.");
         return;
       }
-      onScan({ inputType: "text", text: text.trim() });
+      onScan({
+        inputType: "text",
+        text: text.trim(),
+        allowCloudAiAnalysis: allowCloudAi,
+      });
       return;
     }
     if (mode === "url") {
@@ -223,11 +221,11 @@ export function ScannerPanel({
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
 
   return (
-    <section aria-label="Run a scan" className="glass rounded-2xl p-6 md:p-8">
+    <section aria-label="Run a scan" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
       <div
         role="tablist"
         aria-label="Scan input type"
-        className="flex flex-wrap gap-2 rounded-pill border border-hairline bg-surface/40 p-1.5"
+        className="grid grid-cols-4 gap-1 rounded-pill border border-hairline bg-surface/40 p-1 sm:gap-2 sm:p-1.5"
       >
         {MODES.map(({ id, label, icon: Icon }) => (
           <button
@@ -238,23 +236,32 @@ export function ScannerPanel({
             disabled={running}
             onClick={() => switchMode(id)}
             className={cn(
-              "inline-flex flex-1 items-center justify-center gap-2 rounded-pill px-4 py-2 text-sm font-medium transition-all duration-300 ease-out-expo disabled:opacity-50",
+              "inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 sm:gap-2 rounded-pill px-2 sm:px-4 py-2 text-xs sm:text-sm font-medium transition-all duration-300 ease-out-expo disabled:opacity-50",
               mode === id
                 ? "bg-surface-raised text-foreground shadow-[var(--shadow-ambient)]"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="size-4" aria-hidden />
-            {label}
+            <Icon className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>
 
-      <p className="mt-4 text-xs text-muted-foreground">{activeMode.hint}</p>
+      <p className="mt-3 sm:mt-4 text-xs text-muted-foreground">{activeMode.hint}</p>
 
       <div className="mt-4">
         {mode === "text" ? (
           <div>
+            <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-hairline bg-surface/30 p-3 text-xs text-muted-foreground">
+              <ShieldCheck className="size-4 shrink-0 text-signal mt-0.5" aria-hidden />
+              <div>
+                <p className="font-medium text-foreground">Device-local scan by default</p>
+                <p className="mt-0.5 leading-relaxed">
+                  Your private message stays strictly on your device. ShieldOne never transmits message bodies to the cloud without your explicit consent.
+                </p>
+              </div>
+            </div>
             <label htmlFor="scan-text" className="sr-only">
               Message to scan
             </label>
@@ -263,22 +270,42 @@ export function ScannerPanel({
               value={text}
               disabled={running}
               onChange={(e) => setText(e.target.value)}
-              rows={7}
+              rows={5}
               placeholder="Paste the message exactly as you received it…"
-              className="w-full resize-y rounded-xl border border-hairline bg-surface/40 p-4 text-[0.9375rem] leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:border-signal/40 focus:outline-none"
+              className="w-full resize-y rounded-xl border border-hairline bg-surface/40 p-3.5 sm:p-4 text-[0.9375rem] leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:border-signal/40 focus:outline-none"
             />
-            <div className="mt-2 flex items-center justify-between gap-4">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 disabled={running}
                 onClick={() => setText(SAMPLE)}
-                className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-signal hover:text-signal-dim disabled:opacity-50"
+                className="min-h-[36px] font-mono text-[0.625rem] uppercase tracking-[0.14em] text-signal hover:text-signal-dim disabled:opacity-50"
               >
                 Try a sample message
               </button>
               <span className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-muted-foreground/70">
                 {text.length} chars
               </span>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-hairline bg-surface/20 p-3.5">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowCloudAi}
+                  onChange={(e) => setAllowCloudAi(e.target.checked)}
+                  disabled={running}
+                  className="mt-0.5 size-4 rounded border-hairline bg-surface text-signal focus:ring-signal/40"
+                />
+                <div className="text-xs">
+                  <span className="font-medium text-foreground">
+                    Allow cloud AI analysis (Google Gemini)
+                  </span>
+                  <p className="mt-0.5 text-muted-foreground leading-relaxed">
+                    Opt in to deep cloud AI reasoning if device-local threat detection cannot determine a verdict. If unchecked, your message remains 100% on-device.
+                  </p>
+                </div>
+              </label>
             </div>
           </div>
         ) : null}
@@ -292,6 +319,9 @@ export function ScannerPanel({
               id="scan-url"
               type="url"
               inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={url}
               disabled={running}
               onChange={(e) => setUrl(e.target.value)}
@@ -318,7 +348,7 @@ export function ScannerPanel({
                 void handleFile(e.dataTransfer.files[0]);
               }}
               className={cn(
-                "flex flex-col items-center gap-3 rounded-xl border border-dashed border-hairline bg-surface/30 px-6 py-10 text-center transition-colors duration-300",
+                "flex flex-col items-center gap-3 rounded-xl border border-dashed border-hairline bg-surface/30 px-4 py-8 sm:px-6 sm:py-10 text-center transition-colors duration-300",
                 dragging && "border-signal/50 bg-surface/60",
               )}
             >
@@ -337,7 +367,7 @@ export function ScannerPanel({
                       type="button"
                       onClick={clearImage}
                       disabled={running}
-                      className="inline-flex items-center gap-1 font-mono text-[0.625rem] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                      className="inline-flex min-h-[36px] items-center gap-1 font-mono text-[0.625rem] uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground disabled:opacity-50"
                     >
                       <X className="size-3" aria-hidden /> Remove
                     </button>
@@ -362,26 +392,33 @@ export function ScannerPanel({
                 className="sr-only"
                 onChange={(e) => void handleFile(e.target.files?.[0])}
               />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(e) => void handleFile(e.target.files?.[0])}
+              />
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {isNativePlatform() ? (
-                  <Action
-                    variant="signal"
-                    size="sm"
-                    type="button"
-                    disabled={running}
-                    onClick={() => void handleCamera()}
-                    className="flex items-center gap-1.5"
-                  >
-                    <Camera className="size-4" aria-hidden />
-                    Take photo
-                  </Action>
-                ) : null}
+                <Action
+                  variant="signal"
+                  size="sm"
+                  type="button"
+                  disabled={running}
+                  onClick={() => void handleCamera()}
+                  className="flex min-h-[44px] items-center gap-1.5"
+                >
+                  <Camera className="size-4" aria-hidden />
+                  Take photo
+                </Action>
                 <Action
                   variant="glass"
                   size="sm"
                   type="button"
                   disabled={running}
                   onClick={() => fileRef.current?.click()}
+                  className="min-h-[44px]"
                 >
                   Choose a file
                 </Action>
@@ -429,7 +466,7 @@ export function ScannerPanel({
         type="button"
         disabled={running}
         onClick={submit}
-        className="mt-6 w-full justify-center"
+        className="mt-6 w-full justify-center min-h-[48px] text-base font-medium"
       >
         {running ? "Analysing…" : "Run scan"}
       </Action>

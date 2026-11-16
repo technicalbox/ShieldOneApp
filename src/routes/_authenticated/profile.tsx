@@ -103,17 +103,17 @@ function ProfilePage() {
 
   return (
     <main className="grain relative min-h-[100svh] bg-deep">
-      <div className="relative z-10 mx-auto w-full max-w-[48rem] px-6 py-12 md:px-10 md:py-16">
+      <div className="relative z-10 mx-auto w-full max-w-[48rem] px-4 py-6 sm:px-6 sm:py-10 md:px-10 md:py-16">
         <Reveal>
-          <Eyebrow className="mb-4">Profile</Eyebrow>
-          <h1 className="font-display text-4xl font-medium leading-[1.05] tracking-tight text-foreground md:text-5xl">
+          <Eyebrow className="mb-2 sm:mb-4">Profile</Eyebrow>
+          <h1 className="font-display text-2xl sm:text-3xl md:text-5xl font-medium leading-[1.05] tracking-tight text-foreground">
             How you appear here.
           </h1>
         </Reveal>
 
         <Reveal delay={0.08}>
-          <form onSubmit={handleSave} className="glass mt-10 rounded-2xl p-6 md:p-8" noValidate>
-            <div className="flex flex-wrap items-center gap-6">
+          <form onSubmit={handleSave} className="glass mt-6 sm:mt-10 rounded-2xl p-4 sm:p-6 md:p-8" noValidate>
+            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
               <div className="relative">
                 <UserAvatar
                   url={avatarUrl}
@@ -127,7 +127,7 @@ function ProfilePage() {
                   onClick={() => fileRef.current?.click()}
                   disabled={uploading}
                   aria-label="Change your profile picture"
-                  className="absolute -bottom-1 -right-1 flex size-8 items-center justify-center rounded-full border border-hairline bg-surface-raised text-foreground transition-colors hover:border-signal/40 hover:text-signal disabled:opacity-50"
+                  className="absolute -bottom-1 -right-1 flex size-9 items-center justify-center rounded-full border border-hairline bg-surface-raised text-foreground transition-colors hover:border-signal/40 hover:text-signal disabled:opacity-50 active:scale-95"
                 >
                   <Camera className="size-4" aria-hidden />
                 </button>
@@ -186,10 +186,10 @@ function ProfilePage() {
             ) : null}
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Action type="submit" variant="signal" size="md" disabled={saving}>
+              <Action type="submit" variant="signal" size="md" disabled={saving} className="min-h-[44px]">
                 {saving ? "Saving…" : "Save changes"}
               </Action>
-              <Action variant="ghost" size="md" asChild>
+              <Action variant="ghost" size="md" asChild className="min-h-[44px]">
                 <Link to="/settings">Account settings</Link>
               </Action>
             </div>

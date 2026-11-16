@@ -63,11 +63,12 @@ export function AuthNav() {
 
   const displayName = profile?.display_name ?? user?.email?.split("@")[0] ?? "Account";
   return (
-    <header className="sticky top-0 z-50 border-b border-hairline bg-deep/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-[86rem] items-center justify-between gap-4 px-6 md:px-10">
+    <header className="sticky top-0 z-50 border-b border-hairline bg-deep/80 backdrop-blur-xl pt-safe">
+      <div className="mx-auto flex h-16 max-w-[86rem] items-center justify-between gap-4 px-4 sm:px-6 md:px-10">
         <div className="flex items-center gap-8">
-          <Link to="/dashboard" className="font-display text-lg tracking-tight">
-            Shield<span className="text-signal">One</span>
+          <Link to="/dashboard" className="flex items-center gap-2.5 font-display text-lg tracking-tight">
+            <img src="/favicon.png" alt="ShieldOne Logo" className="size-6 rounded-[24%] shadow-sm" />
+            <span>Shield<span className="text-signal">One</span></span>
           </Link>
 
           <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
@@ -89,13 +90,13 @@ export function AuthNav() {
           <Link
             to="/notifications"
             aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
-            className="relative flex size-9 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors duration-300 hover:border-signal/40 hover:text-foreground"
+            className="relative flex size-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors duration-300 hover:border-signal/40 hover:text-foreground active:scale-95"
           >
             <Bell className="size-4" aria-hidden />
             {unread > 0 ? (
               <span
                 aria-hidden
-                className="absolute right-1.5 top-1.5 size-2 rounded-full bg-signal ring-2 ring-deep"
+                className="absolute right-2 top-2 size-2 rounded-full bg-signal ring-2 ring-deep"
               />
             ) : null}
           </Link>
@@ -105,7 +106,7 @@ export function AuthNav() {
               onClick={() => setMenuOpen((v) => !v)}
               aria-expanded={menuOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-2.5 rounded-pill border border-border px-2 py-1.5 pr-3 transition-colors duration-300 hover:border-signal/40"
+              className="flex min-h-[40px] items-center gap-2 rounded-pill border border-border px-2.5 py-1.5 transition-colors duration-300 hover:border-signal/40 active:scale-95"
             >
               <UserAvatar url={avatarUrl} name={displayName} size="size-7" className="text-xs" />
               <span className="hidden max-w-[12ch] truncate text-sm text-foreground sm:block">
@@ -121,7 +122,7 @@ export function AuthNav() {
             </button>
 
             {menuOpen && (
-              <div role="menu" className="glass absolute right-0 top-full mt-2 w-60 rounded-xl p-2">
+              <div role="menu" className="glass absolute right-0 top-full mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-xl p-2 shadow-2xl">
                 <div className="border-b border-hairline px-3 py-3">
                   <p className="truncate text-sm font-medium text-foreground">{displayName}</p>
                   {user?.email && (

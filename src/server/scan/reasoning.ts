@@ -20,6 +20,7 @@ export const REASONING_MODEL = "gemini-flash-lite-latest";
 export async function runOcrStage(input: {
   imageDataUrl: string | null;
   inputType: string;
+  scanId?: string;
 }): Promise<OcrOutput> {
   if (!input.imageDataUrl) {
     return {
@@ -32,6 +33,8 @@ export async function runOcrStage(input: {
   const raw = await callGateway({
     model: OCR_MODEL,
     maxTokens: 1200,
+    scanId: input.scanId,
+    inputType: "image",
     messages: [
       {
         role: "system",
@@ -119,6 +122,7 @@ export async function runReasoningStage(input: {
   indicators: IndicatorOutput;
   community: CommunityOutput;
   enrichment: EnrichmentOutput;
+  scanId?: string;
 }): Promise<ReasoningOutput> {
   const content = [
     input.normalized.text,
@@ -158,7 +162,7 @@ External Intelligence (Enrichment): ${input.enrichment.performed ? JSON.stringif
 Analyse this for the person who received it. Explain why, quote the exact words that carry each tactic, and be explicit about what you cannot know.`;
 
   const maxRetries = 2;
-  const models = [REASONING_MODEL, "gemini-1.5-flash"];
+  const models = [REASONING_MODEL, "gemini-flash-latest", "gemini-2.5-flash"];
   let parsedData: any = null;
   let lastError: any = null;
 
@@ -169,6 +173,8 @@ Analyse this for the person who received it. Explain why, quote the exact words 
         model: modelToUse,
         json: true,
         maxTokens: 2600,
+        scanId: input.scanId,
+        inputType: input.normalized.inputType,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt },

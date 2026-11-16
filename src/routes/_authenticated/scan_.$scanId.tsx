@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Reveal } from "@/components/primitives/reveal";
 import { Eyebrow } from "@/components/primitives/surfaces";
 import { ScanResult } from "@/components/scanner/scan-result";
@@ -79,23 +79,23 @@ function verdictLabel(verdict: Verdict): string {
 
 function ScanDetailPage() {
   const { scanId } = Route.useParams();
-  const { data, isPending, error } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: ["scan", scanId],
     queryFn: () => fetchScan(scanId),
   });
 
   return (
     <main className="grain relative min-h-[100svh] bg-deep">
-      <div className="relative z-10 mx-auto w-full max-w-[64rem] px-6 py-12 md:px-10 md:py-16">
+      <div className="relative z-10 mx-auto w-full max-w-[64rem] px-4 py-6 sm:px-6 sm:py-10 md:px-10 md:py-16">
         <Reveal>
           <Link
             to="/history"
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            className="inline-flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden />
             Back to scan history
           </Link>
-          <Eyebrow className="mb-6 mt-6">Saved scan</Eyebrow>
+          <Eyebrow className="mb-4 mt-4 sm:mb-6 sm:mt-6">Saved scan</Eyebrow>
         </Reveal>
 
         {isPending ? (
@@ -104,10 +104,21 @@ function ScanDetailPage() {
           </div>
         ) : error ? (
           <div role="alert" className="glass rounded-2xl p-8">
-            <p className="label-mono text-danger">Unavailable</p>
+            <p className="label-mono text-danger">Scan Unavailable</p>
             <p className="mt-2 text-sm text-foreground/90">
               {error instanceof Error ? error.message : "That scan could not be loaded."}
             </p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Action variant="signal" size="sm" onClick={() => refetch()}>
+                <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
+                Retry loading scan
+              </Action>
+              <Action variant="ghost" size="sm" asChild>
+                <Link to="/scan" search={{ mode: undefined }}>
+                  Start new scan
+                </Link>
+              </Action>
+            </div>
           </div>
         ) : data ? (
           <>

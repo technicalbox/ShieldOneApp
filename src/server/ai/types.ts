@@ -25,4 +25,6 @@ export interface AiRequestOptions {
   model: string;
   maxTokens?: number;
   json?: boolean;
+  scanId?: string;
+  inputType?: string;
 }

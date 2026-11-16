@@ -1,9 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
 import type { AiRequestOptions } from "./types";
 import { KeyPool } from "./key-pool";
-import { withRetry, isRetryableAiError } from "./retry";
-import { getModelForAttempt } from "./models";
+import { withRetry, isRetryableAiError, categorizeAiError } from "./retry";
+import { getModelForAttempt, getFallbackChain } from "./models";
 import { logAiMetric, maskKey } from "./metrics";
+import { logScanDiagnostic } from "../scan/observability";
 import type { ChatMessage } from "../scan/ai";
 
 export class GeminiManager {
@@ -15,7 +16,7 @@ export class GeminiManager {
 
   /**
    * Executes a generation request with full resiliency:
-   * Load balancing, health scoring, circuit breaking, retries, and model fallbacks.
+   * Load balancing, health scoring, circuit breaking, retries, and genuine model fallbacks.
    */
   async generateContent(
     messages: ChatMessage[],
@@ -23,16 +24,38 @@ export class GeminiManager {
   ): Promise<string> {
     const startTime = Date.now();
     let finalKey = "";
-    let finalModel = "";
+    let finalModel = options.model;
+    let actualAttempts = 0;
+    const chain = getFallbackChain(options.model);
+    let previousModel = options.model;
+
+    const stage = options.model.includes("ocr") ? "gemini_ocr" : "gemini_reasoning";
     
     try {
       const result = await withRetry(
         async (attempt) => {
+          actualAttempts = attempt;
           const key = this.keyPool.acquireKey();
           finalKey = key;
           
           const model = getModelForAttempt(options.model, attempt);
           finalModel = model;
+
+          if (attempt > 1 && model !== previousModel) {
+            logScanDiagnostic({
+              scanId: options.scanId,
+              inputType: options.inputType || "unknown",
+              stage: "gemini_fallback",
+              status: "fallback",
+              model,
+              details: {
+                from_model: previousModel,
+                to_model: model,
+                attempt,
+              },
+            });
+            previousModel = model;
+          }
 
           try {
             const ai = new GoogleGenAI({ apiKey: key });
@@ -61,31 +84,57 @@ export class GeminiManager {
           }
         },
         {
-          maxRetries: Math.max(5, this.keyPool.poolSize * 2),
-          initialDelayMs: 200,
+          // Allow retrying through available fallback models and keys, capped at 4 attempts
+          maxRetries: Math.min(4, Math.max(chain.length, this.keyPool.poolSize * 2)),
+          initialDelayMs: 250,
           maxDelayMs: 2000,
-          shouldRetry: isRetryableAiError
+          shouldRetry: isRetryableAiError,
         }
       );
 
+      const latencyMs = Date.now() - startTime;
       logAiMetric({
         maskedKey: maskKey(finalKey),
-        latencyMs: Date.now() - startTime,
-        retries: 0, // In this case, we would need to extract attempt count, but we'll log 0 on total success for simplicity or track it.
+        latencyMs,
+        retries: Math.max(0, actualAttempts - 1),
         model: finalModel,
         result: "Success"
+      });
+
+      logScanDiagnostic({
+        scanId: options.scanId,
+        inputType: options.inputType || "unknown",
+        stage,
+        status: "success",
+        model: finalModel,
+        latencyMs,
+        details: { attempts: actualAttempts },
       });
 
       return result;
 
     } catch (error: any) {
+      const latencyMs = Date.now() - startTime;
+      const errorCategory = categorizeAiError(error);
+
       logAiMetric({
         maskedKey: maskKey(finalKey),
-        latencyMs: Date.now() - startTime,
-        retries: 3, // Max retries hit
+        latencyMs,
+        retries: Math.max(0, actualAttempts - 1),
         model: finalModel,
         result: "Failure",
         error: error.message
+      });
+
+      logScanDiagnostic({
+        scanId: options.scanId,
+        inputType: options.inputType || "unknown",
+        stage,
+        status: "failed",
+        model: finalModel,
+        latencyMs,
+        errorCategory,
+        details: { attempts: actualAttempts, code: error?.code || error?.status || "UNKNOWN" },
       });
       
       throw error;

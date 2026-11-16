@@ -11,7 +11,7 @@ export function ScanHistory() {
 
   return (
     <Reveal delay={0.2}>
-      <section aria-labelledby="history-heading" className="glass rounded-2xl p-6 md:p-8">
+      <section aria-labelledby="history-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <History className="size-5 text-signal" aria-hidden />

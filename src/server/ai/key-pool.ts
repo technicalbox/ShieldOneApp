@@ -99,13 +99,19 @@ export class KeyPool {
     const code = error?.code || error?.status || error?.response?.status;
     const msg = (error?.message || "").toLowerCase();
     
+    const isAuthError = code === 401 || code === 403 || code === "PERMISSION_DENIED" || code === "UNAUTHENTICATED" || msg.includes("api key not valid") || msg.includes("permission denied");
     const isQuota = code === 429 || code === "RESOURCE_EXHAUSTED" || msg.includes("quota") || msg.includes("resource_exhausted");
     const isRateLimit = msg.includes("rate limit") || msg.includes("rate_limit") || (code === 429 && !isQuota);
     const isServerError = (typeof code === "number" && code >= 500 && code < 600) || msg.includes("500") || msg.includes("503");
 
     const masked = maskKey(key);
 
-    if (isQuota || isRateLimit) {
+    if (isAuthError) {
+      // Permanent failure on this key (e.g. revoked or invalid key). Disable immediately.
+      record.status = "disabled";
+      record.cooldownUntil = Date.now() + 24 * 60 * 60 * 1000;
+      console.error(`[KeyPool] Key ${masked} rejected with auth error (${code}). Key disabled.`);
+    } else if (isQuota || isRateLimit) {
       record.status = "cooling_down";
       // Cool down for 5 minutes when quota or rate limit is hit so KeyPool immediately tries the next key
       record.cooldownUntil = Date.now() + 5 * 60 * 1000;
@@ -124,7 +130,7 @@ export class KeyPool {
         console.warn(`[KeyPool] Key ${masked} hit 5xx. Cooling down for 10s.`);
       }
     } else {
-      // Not a key/infrastructure issue (e.g. bad prompt). Don't penalize.
+      // Not a key/infrastructure issue (e.g. bad prompt or model 404). Don't penalize.
       record.consecutiveFails = 0; 
     }
   }
@@ -145,41 +151,26 @@ export class KeyPool {
   static fromEnv(): KeyPool {
     const keys: string[] = [];
     
-    // Discover GEMINI_API_KEYS (comma-separated)
+    // Discover GEMINI_API_KEYS (comma-separated server-only)
     if (process.env.GEMINI_API_KEYS) {
       const split = process.env.GEMINI_API_KEYS.split(",").map(k => k.trim()).filter(Boolean);
       keys.push(...split);
     }
     
-    // Discover GEMINI_API_KEY
+    // Discover GEMINI_API_KEY (server-only)
     if (process.env.GEMINI_API_KEY) {
       keys.push(process.env.GEMINI_API_KEY.trim());
     }
 
-    // Discover VITE_GEMINI_API_KEY from process.env
-    if (process.env.VITE_GEMINI_API_KEY) {
-      keys.push(process.env.VITE_GEMINI_API_KEY.trim());
-    }
-
-    // Fallback: check import.meta.env (Vite SSR provides VITE_ vars here)
-    try {
-      const viteEnv = (import.meta as any).env;
-      if (viteEnv?.VITE_GEMINI_API_KEY && !keys.includes(viteEnv.VITE_GEMINI_API_KEY.trim())) {
-        keys.push(viteEnv.VITE_GEMINI_API_KEY.trim());
-      }
-    } catch {
-      // import.meta.env not available in this runtime
-    }
-
-    // Discover numbered keys (e.g. GEMINI_API_KEY_1)
+    // Discover numbered keys (e.g. GEMINI_API_KEY_1, GEMINI_API_KEY_2)
     for (const [key, value] of Object.entries(process.env)) {
-      if ((key.startsWith("GEMINI_API_KEY_") || key.startsWith("VITE_GEMINI_API_KEY_")) && value) {
+      if (key.startsWith("GEMINI_API_KEY_") && value) {
         keys.push(value.trim());
       }
     }
 
     if (keys.length === 0) {
-      console.error("[KeyPool] Error: No GEMINI_API_KEY or VITE_GEMINI_API_KEY found in environment variables.");
+      console.error("[KeyPool] Error: No GEMINI_API_KEY found in server environment variables.");
     }
 
     return new KeyPool(keys);

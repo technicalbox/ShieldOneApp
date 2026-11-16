@@ -23,11 +23,15 @@ export async function callGateway(options: {
   messages: ChatMessage[];
   json?: boolean;
   maxTokens?: number;
+  scanId?: string;
+  inputType?: string;
 }): Promise<string> {
   return await geminiManager.generateContent(options.messages, {
     model: options.model,
     maxTokens: options.maxTokens,
     json: options.json,
+    scanId: options.scanId,
+    inputType: options.inputType,
   });
 }
 

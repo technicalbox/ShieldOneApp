@@ -34,7 +34,17 @@ export const hex64Schema = z
 export const feedCategorySchema = z.enum(["malware", "c2", "phishing", "scam", "vulnerability"]);
 export const feedFormatSchema = z.enum(["csv", "json", "text", "stix2"]);
 export const feedHealthStatusSchema = z.enum(["healthy", "degraded", "failing", "disabled"]);
-export const indicatorTypeSchema = z.enum(["url", "domain", "ip", "keyword"]);
+export const indicatorTypeSchema = z.enum([
+  "url",
+  "domain",
+  "ip",
+  "keyword",
+  "sha256",
+  "sha1",
+  "md5",
+  "certificate_fingerprint",
+  "ja3_fingerprint",
+]);
 export const indicatorSeveritySchema = z.enum(["low", "medium", "high", "critical"]);
 export const snapshotStatusSchema = z.enum(["staging", "validating", "validated", "promoted", "failed", "pruned"]);
 export const tombstoneReasonSchema = z.enum(["false_positive", "remediated", "legal_order"]);
@@ -590,3 +600,79 @@ export function isSnapshotAuthoritative(
   }
   return activeSnapshotId === candidateSnapshotId;
 }
+
+/* ------------------------------------------------------------------ */
+/* Hash, Fingerprint, and IP Normalization Helpers                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Normalizes cryptographic file hashes (MD5, SHA1, SHA256).
+ * Strips whitespace, lowers case, verifies valid hex length.
+ */
+export function normalizeHash(hash: string): { hash: string; type: "md5" | "sha1" | "sha256" } | null {
+  const clean = hash.trim().toLowerCase().replace(/[^a-f0-9]/g, "");
+  if (clean.length === 32) return { hash: clean, type: "md5" };
+  if (clean.length === 40) return { hash: clean, type: "sha1" };
+  if (clean.length === 64) return { hash: clean, type: "sha256" };
+  return null;
+}
+
+/**
+ * Normalizes an SSL/TLS certificate SHA1 fingerprint.
+ * Strips colons, spaces, lowers case, verifies 40-character hex.
+ */
+export function normalizeCertificateFingerprint(raw: string): string | null {
+  const clean = raw.trim().toLowerCase().replace(/[:\s-]/g, "");
+  if (/^[a-f0-9]{40}$/.test(clean)) {
+    return clean;
+  }
+  return null;
+}
+
+/**
+ * Normalizes a JA3 TLS client fingerprint (32-character MD5 hex).
+ */
+export function normalizeJa3(raw: string): string | null {
+  const clean = raw.trim().toLowerCase().replace(/[^a-f0-9]/g, "");
+  if (/^[a-f0-9]{32}$/.test(clean)) {
+    return clean;
+  }
+  return null;
+}
+
+/**
+ * Checks whether an IP address is an RFC 1918 private, loopback, or non-routable address.
+ * Threat feeds should not convict private local network addresses.
+ */
+export function isPrivateIp(ip: string): boolean {
+  const trimmed = ip.trim().toLowerCase();
+  const clean = trimmed.replace(/^\[|\]$/g, "");
+
+  // IPv6 checks
+  if (
+    clean === "::1" ||
+    clean === "::" ||
+    clean.startsWith("fe80:") ||
+    clean.startsWith("fc00:") ||
+    clean.startsWith("fd")
+  ) {
+    return true;
+  }
+
+  // IPv4 checks (strip port if IPv4)
+  const ipv4Candidate = clean.includes(":") && !clean.includes("::") ? clean.split(":")[0] : clean;
+  const ipv4Parts = ipv4Candidate.split(".").map((p) => parseInt(p, 10));
+  if (ipv4Parts.length === 4 && !ipv4Parts.some(isNaN)) {
+    const [a, b] = ipv4Parts;
+    if (a === 10) return true; // 10.0.0.0/8
+    if (a === 127) return true; // 127.0.0.0/8 loopback
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16
+    if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local
+    if (a === 0 || a >= 224) return true; // 0.0.0.0/8, multicast/reserved
+    return false;
+  }
+
+  return false;
+}
+

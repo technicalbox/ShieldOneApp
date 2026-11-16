@@ -219,13 +219,20 @@ export function AdminFeedDashboard() {
         </div>
 
         <button
-          onClick={handleCompileBundle}
-          disabled={compilingBundle}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50"
+          disabled={true}
+          title="Backend bundle compilation worker is not connected in this release."
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-neutral-800 border border-neutral-700 text-neutral-400 opacity-60 cursor-not-allowed"
         >
-          <RefreshCw className={`h-4 w-4 ${compilingBundle ? "animate-spin" : ""}`} />
-          {compilingBundle ? "Compiling..." : "Compile Signed Bundle"}
+          <RefreshCw className="h-4 w-4" />
+          Compile Bundle (Not Connected)
         </button>
+      </div>
+
+      <div className="p-3.5 rounded-lg bg-neutral-900/90 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
+        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+        <span>
+          Backend Ingestion Workers & Bundle Compilation are not connected in this release build. Local on-device scanning and IndexedDB offline threat detection remain fully operational.
+        </span>
       </div>
 
       {statusMessage && (
@@ -316,12 +323,12 @@ export function AdminFeedDashboard() {
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <button
-                      onClick={() => handleTriggerIngestion(feed.id)}
-                      disabled={ingestingId === feed.id}
-                      className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 transition-colors disabled:opacity-50"
+                      disabled={true}
+                      title="Backend ingestion worker is not connected in this release."
+                      className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-neutral-800/50 border border-neutral-700/50 text-neutral-500 opacity-60 cursor-not-allowed"
                     >
-                      <RefreshCw className={`h-3 w-3 ${ingestingId === feed.id ? "animate-spin" : ""}`} />
-                      Sync
+                      <RefreshCw className="h-3 w-3" />
+                      Sync (Not Connected)
                     </button>
                   </td>
                 </tr>

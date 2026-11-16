@@ -9,6 +9,8 @@ export interface SafeFetchOptions {
   timeoutMs?: number;
   maxRedirects?: number;
   headers?: Record<string, string>;
+  method?: "GET" | "POST";
+  body?: string | Buffer;
 }
 
 export interface SafeFetchResponse {
@@ -24,7 +26,20 @@ export interface SafeFetchResponse {
  */
 export const DEFAULT_ALLOWED_HOSTS = [
   "urlhaus.abuse.ch",
+  "urlhaus-api.abuse.ch",
   "threatfox.abuse.ch",
+  "threatfox-api.abuse.ch",
+  "feodotracker.abuse.ch",
+  "sslbl.abuse.ch",
+  "mb-api.abuse.ch",
+  "data.phishtank.com",
+  "cdn.phishtank.com",
+  "checkurl.phishtank.com",
+  "openphish.com",
+  "www.circl.lu",
+  "circl.lu",
+  "www.botvrij.eu",
+  "botvrij.eu",
   "raw.githubusercontent.com",
 ];
 
@@ -157,7 +172,7 @@ export async function safeFetchFeed(
       const req = client.request(
         url,
         {
-          method: "GET",
+          method: options.method || "GET",
           headers: requestHeaders,
         },
         (response) => {
@@ -209,6 +224,9 @@ export async function safeFetchFeed(
         reject(err);
       });
 
+      if (options.body) {
+        req.write(options.body);
+      }
       req.end();
     });
 

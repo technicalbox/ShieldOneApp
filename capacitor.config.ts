@@ -15,11 +15,16 @@ const config: CapacitorConfig = {
     },
   },
   plugins: {
+    SystemBars: {
+      insetsHandling: "disable",
+    },
     Camera: {
       permissionsType: "prompt",
+    },
+    CapacitorHttp: {
+      enabled: true,
     },
   },
 };
 
 export default config;
-

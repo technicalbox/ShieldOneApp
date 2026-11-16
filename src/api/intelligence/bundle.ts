@@ -92,24 +92,37 @@ export async function handleBundleRequest(request: Request): Promise<Response> {
   }
 
   // 3. Serve Full Snapshot (Initial install, sequence gap > 1, or forced full mode)
-  const fullResult = await sharedBundleCompiler.compileFullBundle();
-  return new Response(
-    JSON.stringify({
-      manifest: fullResult.manifest,
-      payload: fullResult.payloadData,
-    }),
-    {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        ETag: `"${fullResult.manifest.payload.sha256}"`,
-        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
-        "x-shieldone-sequence": String(fullResult.manifest.sequence),
-        "x-shieldone-bundle-type": "full",
-        "x-shieldone-fallback-reason": evaluation.reason,
-      },
-    }
-  );
+  try {
+    const fullResult = await sharedBundleCompiler.compileFullBundle();
+    return new Response(
+      JSON.stringify({
+        manifest: fullResult.manifest,
+        payload: fullResult.payloadData,
+      }),
+      {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          ETag: `"${fullResult.manifest.payload.sha256}"`,
+          "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+          "x-shieldone-sequence": String(fullResult.manifest.sequence),
+          "x-shieldone-bundle-type": "full",
+          "x-shieldone-fallback-reason": evaluation.reason,
+        },
+      }
+    );
+  } catch (err: any) {
+    return new Response(
+      JSON.stringify({
+        error: "Bundle distribution temporarily unavailable: signing keys not configured on server.",
+        details: err?.message || String(err),
+      }),
+      {
+        status: 503,
+        headers: { "Content-Type": "application/json", "Retry-After": "3600" },
+      }
+    );
+  }
 }
 
 export default async function GET(request: Request): Promise<Response> {

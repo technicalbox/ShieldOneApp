@@ -16,7 +16,16 @@ export type FeedCategory = "malware" | "c2" | "phishing" | "scam" | "vulnerabili
 export type FeedFormat = "csv" | "json" | "text" | "stix2";
 export type FeedHealthStatus = "healthy" | "degraded" | "failing" | "disabled";
 
-export type IndicatorType = "url" | "domain" | "ip" | "keyword";
+export type IndicatorType =
+  | "url"
+  | "domain"
+  | "ip"
+  | "keyword"
+  | "sha256"
+  | "sha1"
+  | "md5"
+  | "certificate_fingerprint"
+  | "ja3_fingerprint";
 export type IndicatorSeverity = "low" | "medium" | "high" | "critical";
 
 export type SnapshotStatus = "staging" | "validating" | "validated" | "promoted" | "failed" | "pruned";

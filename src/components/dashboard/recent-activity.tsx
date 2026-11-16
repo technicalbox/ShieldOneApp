@@ -12,7 +12,7 @@ export function RecentActivity() {
 
   return (
     <Reveal delay={0.18}>
-      <section aria-labelledby="activity-heading" className="glass rounded-2xl p-6 md:p-8">
+      <section aria-labelledby="activity-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Activity className="size-5 text-signal" aria-hidden />

@@ -1,6 +1,7 @@
 import { clientIntelligenceStore, ClientIntelligenceStore } from "./client-store";
 import type { AuthenticatedIntelligenceManifest } from "../detector/manifest";
 import type { StoreUpdatePayload } from "./client-store";
+import { resolveApiUrl } from "@/lib/platform/api-base";
 
 export type UpdateCheckResult =
   | { updated: true; newSequence: number; bundleVersion: string }
@@ -30,7 +31,9 @@ export class IntelligenceUpdateManager {
 
   constructor(options: UpdateManagerOptions = {}) {
     this._store = options.store || clientIntelligenceStore;
-    this._endpointUrl = options.endpointUrl || "/api/intelligence/manifest";
+    this._endpointUrl = options.endpointUrl
+      ? resolveApiUrl(options.endpointUrl)
+      : resolveApiUrl("/api/intelligence/bundle");
     this._minIntervalMs = options.minIntervalMs ?? 60 * 60 * 1000; // 1 hour throttle
   }
 
@@ -116,7 +119,39 @@ export class IntelligenceUpdateManager {
       }
 
       // 3. Staged, authenticated atomic installation
-      await this._store.applyAuthenticatedUpdate(manifest, payloadBytes, payloadData, { nowMs });
+      try {
+        await this._store.applyAuthenticatedUpdate(manifest, payloadBytes, payloadData, { nowMs });
+      } catch (applyErr: any) {
+        // Safe Full Snapshot Fallback:
+        // If a delta update fails due to a sequence gap, automatically request the full authoritative snapshot.
+        if (applyErr?.message?.includes("Full bundle required") && payloadData.bundleType === "delta") {
+          console.info("Delta gap encountered. Requesting full authoritative snapshot bundle...");
+          const fullResp = await fetchFn(`${this._endpointUrl}?force_full=true`, {
+            method: "GET",
+            headers: { "x-shieldone-force-full": "true" },
+          });
+          if (fullResp.ok) {
+            const fullJson = await fullResp.json();
+            const fullManifest: AuthenticatedIntelligenceManifest = fullJson.manifest;
+            const fullPayloadData: StoreUpdatePayload = fullJson.payloadData;
+            let fullBytes: Uint8Array;
+            if (fullJson.payloadBase64) {
+              const bin = atob(fullJson.payloadBase64);
+              fullBytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) fullBytes[i] = bin.charCodeAt(i);
+            } else {
+              fullBytes = new TextEncoder().encode(JSON.stringify(fullPayloadData));
+            }
+            await this._store.applyAuthenticatedUpdate(fullManifest, fullBytes, fullPayloadData, { nowMs });
+            return {
+              updated: true,
+              newSequence: fullManifest.sequence,
+              bundleVersion: fullManifest.bundle_version,
+            };
+          }
+        }
+        throw applyErr;
+      }
 
       return {
         updated: true,

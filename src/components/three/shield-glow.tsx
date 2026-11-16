@@ -135,7 +135,20 @@ export function ShieldGlow({ count = 1200, className }: ShieldGlowProps) {
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, []);
 
-  const effectiveCount = isNative ? Math.min(count, 480) : count;
+  if (isNative) {
+    return (
+      <div
+        aria-hidden
+        className={`pointer-events-none absolute inset-0 overflow-hidden ${className ?? ""}`}
+      >
+        <div className="absolute inset-0 bg-[radial-gradient(100%_70%_at_50%_30%,color-mix(in_oklab,var(--signal)_12%,transparent),transparent_60%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(80%_60%_at_50%_50%,transparent_40%,var(--deep)_90%)]" />
+      </div>
+    );
+  }
+
+  const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+  const effectiveCount = isMobile ? Math.min(count, 280) : count;
   const frameloop = !isVisible ? "never" : reduced ? "demand" : "always";
 
   return (
@@ -146,8 +159,8 @@ export function ShieldGlow({ count = 1200, className }: ShieldGlowProps) {
       <div className="absolute inset-0 bg-[radial-gradient(100%_70%_at_50%_30%,color-mix(in_oklab,var(--signal)_12%,transparent),transparent_60%)]" />
       <ErrorBoundary fallback={null}>
         <Canvas
-          dpr={isNative ? 1 : [1, 1.5]}
-          gl={{ antialias: false, alpha: true, powerPreference: isNative ? "default" : "high-performance" }}
+          dpr={isMobile ? 1 : [1, 1.5]}
+          gl={{ antialias: false, alpha: true, powerPreference: isMobile ? "default" : "high-performance" }}
           camera={{ position: [0, 0, 4.2], fov: 42 }}
           frameloop={frameloop}
           style={{ width: "100%", height: "100%" }}

@@ -370,3 +370,50 @@ export class UrlhausIngestionWorker {
     }
   }
 }
+
+/**
+ * Look up a single URL via URLhaus API v1.
+ * Endpoint: POST https://urlhaus-api.abuse.ch/v1/url/
+ */
+export async function lookupUrlhausApi(
+  targetUrl: string,
+  authKey?: string
+): Promise<{
+  query_status: "ok" | "no_results" | "invalid_url";
+  id?: string;
+  url?: string;
+  url_status?: "online" | "offline" | "unknown";
+  threat?: string;
+  tags?: string[];
+  reporter?: string;
+  date_added?: string;
+} | null> {
+  const apiKey = authKey || process.env.ABUSECH_AUTH_KEY || process.env.URLHAUS_AUTH_KEY;
+  try {
+    const response = await safeFetchFeed("https://urlhaus-api.abuse.ch/v1/url/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        ...(apiKey ? { "Auth-Key": apiKey } : {}),
+      },
+      body: `url=${encodeURIComponent(targetUrl)}`,
+    });
+    const data = JSON.parse(response.body.toString("utf-8"));
+    if (data.query_status === "ok") {
+      return {
+        query_status: "ok",
+        id: data.id,
+        url: data.url,
+        url_status: data.url_status === "online" ? "online" : data.url_status === "offline" ? "offline" : "unknown",
+        threat: data.threat,
+        tags: data.tags || [],
+        reporter: data.reporter,
+        date_added: data.date_added,
+      };
+    }
+    return { query_status: data.query_status || "no_results" };
+  } catch {
+    return null;
+  }
+}
+

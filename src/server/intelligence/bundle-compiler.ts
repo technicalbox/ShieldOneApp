@@ -48,11 +48,25 @@ export interface CompiledBundleResult {
 }
 
 export class BundleCompiler {
+  private privateKeyPkcs8Hex?: string;
+  private keyId: string;
+
   constructor(
     private storage: IFeedStorage,
-    private privateKeyPkcs8Hex: string = process.env.SHIELDONE_SIGNING_KEY_PKCS8_HEX || DEFAULT_ROOT_PRIV_PKCS8_HEX,
-    private keyId: string = DEFAULT_ROOT_KEY_ID
-  ) {}
+    privateKeyPkcs8Hex?: string,
+    keyId: string = DEFAULT_ROOT_KEY_ID
+  ) {
+    this.keyId = keyId;
+    if (privateKeyPkcs8Hex) {
+      this.privateKeyPkcs8Hex = privateKeyPkcs8Hex;
+    } else if (process.env.SHIELDONE_SIGNING_KEY_PKCS8_HEX) {
+      this.privateKeyPkcs8Hex = process.env.SHIELDONE_SIGNING_KEY_PKCS8_HEX;
+    } else if (process.env.NODE_ENV === "test") {
+      this.privateKeyPkcs8Hex = DEFAULT_ROOT_PRIV_PKCS8_HEX;
+    } else {
+      this.privateKeyPkcs8Hex = undefined;
+    }
+  }
 
   /**
    * Compiles a full authenticated intelligence bundle from active promoted snapshots.
@@ -64,6 +78,11 @@ export class BundleCompiler {
     trustedDomains?: TrustedDomainRecord[];
     expiresInDays?: number;
   }): Promise<CompiledBundleResult> {
+    if (!this.privateKeyPkcs8Hex) {
+      throw new Error(
+        "Cannot sign intelligence bundle: SHIELDONE_SIGNING_KEY_PKCS8_HEX is not configured. Bundles will not be signed with insecure default keys in production."
+      );
+    }
     const latestHistory = await this.storage.getLatestBundleHistory();
     const nextSequence = latestHistory ? latestHistory.sequence + 1 : 1;
 
@@ -183,6 +202,11 @@ export class BundleCompiler {
       expiresInDays?: number;
     }
   ): Promise<CompiledBundleResult> {
+    if (!this.privateKeyPkcs8Hex) {
+      throw new Error(
+        "Cannot sign intelligence bundle: SHIELDONE_SIGNING_KEY_PKCS8_HEX is not configured. Bundles will not be signed with insecure default keys in production."
+      );
+    }
     const baseHistory = await this.storage.getBundleHistory(baseSequence);
     if (!baseHistory) {
       throw new Error(`Base sequence ${baseSequence} not found in bundle history. Full sync required.`);

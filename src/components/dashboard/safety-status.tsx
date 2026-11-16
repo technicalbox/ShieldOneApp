@@ -30,13 +30,13 @@ export function SafetyStatus() {
 
   return (
     <Reveal delay={0.1}>
-      <section aria-labelledby="safety-heading" className="glass rounded-2xl p-6 md:p-8">
-        <div className="flex items-start justify-between gap-4">
+      <section aria-labelledby="safety-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
           <div>
-            <p className="label-mono mb-3">Safety status</p>
+            <p className="label-mono mb-2 sm:mb-3">Safety status</p>
             <h2
               id="safety-heading"
-              className="font-display text-2xl font-medium tracking-tight text-foreground"
+              className="font-display text-xl sm:text-2xl font-medium tracking-tight text-foreground"
             >
               {isPending ? "Reading your history…" : headline}
             </h2>

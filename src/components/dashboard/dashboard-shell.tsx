@@ -20,16 +20,21 @@ export function DashboardShell() {
 
   return (
     <main className="grain relative min-h-[100svh] overflow-hidden bg-deep">
-      <ShieldGlow count={600} className="opacity-40" />
+      <ShieldGlow count={320} className="opacity-35" />
 
-      <div className="relative z-10 mx-auto w-full max-w-[86rem] px-6 py-12 md:px-10 md:py-16">
+      <div className="relative z-10 mx-auto w-full max-w-[86rem] px-4 py-6 sm:px-6 sm:py-8 md:px-10 md:py-16">
         <Reveal>
-          <Eyebrow className="mb-4">Dashboard</Eyebrow>
+          <Eyebrow className="mb-2 sm:mb-4">Dashboard</Eyebrow>
         </Reveal>
 
         <WelcomeSection displayName={displayName} loading={loading} />
 
-        <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="mt-8 sm:mt-12 grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* On mobile: QuickActions first so scanning is 1 tap away */}
+          <div className="flex flex-col gap-6 lg:hidden">
+            <QuickActions />
+          </div>
+
           {/* Left column: status + activity */}
           <div className="flex flex-col gap-6 lg:col-span-2">
             <SafetyStatus />
@@ -37,9 +42,11 @@ export function DashboardShell() {
             <ScanHistory />
           </div>
 
-          {/* Right column: actions + notifications */}
+          {/* Right column on desktop: actions + notifications */}
           <div className="flex flex-col gap-6">
-            <QuickActions />
+            <div className="hidden lg:block">
+              <QuickActions />
+            </div>
             <NotificationsPanel />
           </div>
         </div>

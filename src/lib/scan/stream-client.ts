@@ -2,6 +2,8 @@ import { auth, db } from "@/lib/firebase/client";
 import { collection, doc, runTransaction } from "firebase/firestore";
 import type { ScanReport, ScanRequest, ScanStreamEvent, StageTrace, Verdict } from "@/lib/scan/types";
 import { resolveApiUrl } from "@/lib/platform/api-base";
+import { isNativePlatform } from "@/lib/platform/platform";
+import { CapacitorHttp } from "@capacitor/core";
 import { scannerWorkerClient, ScannerWorkerClient, type WorkerScanResult } from "@/lib/workers";
 import { sanitizePii, sanitizeUrlForLookup } from "@/lib/detector";
 
@@ -423,6 +425,119 @@ function generateOfflineReport(
   };
 }
 
+function generateLocalFallbackReport(
+  request: ScanRequest,
+  workerResult: WorkerScanResult,
+  traces: StageTrace[],
+  failureReason: string
+): ScanReport {
+  const scanId = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `local_fallback_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+  const combinedText = [workerResult.normalized.text, workerResult.normalized.url].filter(Boolean).join("\n\n");
+  const hasIndicators = workerResult.indicators.indicators.length > 0;
+
+  const verdict: Verdict = hasIndicators ? "suspicious" : "unknown";
+  const verdictLabel = hasIndicators
+    ? "Potential Risk (Evaluated Locally)"
+    : "Unverified (Cloud Scanner Unavailable)";
+  const confidence = hasIndicators
+    ? Math.min(65, Math.max(40, workerResult.indicators.pressure || 45))
+    : 30;
+
+  const summary = hasIndicators
+    ? `Cloud threat intelligence service was temporarily unreachable (${failureReason}). ShieldOne evaluated this input using device-local threat intelligence and identified ${workerResult.indicators.indicators.length} potential risk pattern(s).`
+    : `Cloud threat intelligence service was temporarily unreachable (${failureReason}). Evaluated using device-local threat intelligence; no deterministic threat signatures matched locally. This content cannot be guaranteed safe without cloud intelligence.`;
+
+  const evidence = hasIndicators
+    ? workerResult.indicators.indicators.map((i) => ({
+        quote: i.matches[0] || i.label,
+        tactic: i.kind,
+        explanation: i.detail,
+        severity: i.severity as any,
+        kind: i.kind as any,
+      }))
+    : [
+        {
+          quote: "Cloud scanner unreachable",
+          tactic: "technical_fallback",
+          explanation: `Server-side reputation and AI correlation could not be reached (${failureReason}). Device-local intelligence found no known threat patterns.`,
+          severity: "info" as any,
+          kind: "missing" as any,
+        },
+      ];
+
+  const limitations = [
+    "Cloud scanning unavailable; evaluated using device-local threat intelligence.",
+    `Online verification service could not be contacted: ${failureReason}`,
+    "Community reputation database and Gemini cloud AI analysis could not be consulted.",
+    "You can retry this scan when network connectivity or server availability is restored.",
+  ];
+
+  const recommendations = [
+    "Retry the scan when server connectivity is restored for full community and AI analysis.",
+    "Do not click unverified links, provide OTPs, or share financial credentials.",
+    "If this message claims to be from a financial institution or official service, verify directly through their official app or website.",
+  ];
+
+  const fallbackTraces: StageTrace[] = [
+    ...traces,
+    {
+      id: "enrichment",
+      label: "External intelligence (Fallback)",
+      status: "failed",
+      headline: "Cloud scan service unreachable — evaluated via local intelligence",
+      durationMs: 0,
+      facts: [failureReason, "Fallback to device-local threat intelligence executed."],
+    },
+    {
+      id: "reasoning",
+      label: "AI reasoning (Local Fallback)",
+      status: "done",
+      headline: "Device-local analysis completed",
+      durationMs: 1,
+      facts: ["Local indicators evaluated without cloud dependencies."],
+    },
+    {
+      id: "recommendation",
+      label: "Recommendation",
+      status: "done",
+      headline: "Local recommendations generated",
+      durationMs: 0,
+      facts: [],
+    },
+  ];
+
+  return {
+    id: scanId,
+    inputType: (request.inputType || "text") as any,
+    inputText: combinedText,
+    url: workerResult.normalized.url,
+    verdict,
+    verdictLabel,
+    confidence,
+    summary,
+    evidence,
+    reasoning: [
+      {
+        step: "Local Threat Intelligence DB",
+        detail: `Evaluated input against local intelligence store. ${workerResult.indicators.indicators.length} indicator(s) matched.`,
+      },
+      {
+        step: "Cloud Service Fallback",
+        detail: `Cloud scanner was unreachable (${failureReason}). Device-local intelligence completed analysis safely.`,
+      },
+    ],
+    recommendation: recommendations,
+    limitations,
+    stages: fallbackTraces,
+    model: "ShieldOne Local-First Fallback Engine",
+    createdAt: new Date().toISOString(),
+    entities: extractClientEntities(combinedText),
+  };
+}
+
 export type StreamScanOptions = {
   signal?: AbortSignal;
   isOffline?: boolean;
@@ -729,7 +844,16 @@ export async function streamScan(
   // Permitted ONLY for:
   // 1. URL scans (request.inputType === "url") with query param sanitization
   // 2. Text scans where user explicitly enabled allowCloudAiAnalysis
-  const user = auth.currentUser;
+  let user = auth.currentUser;
+  if (!user && typeof auth.authStateReady === "function") {
+    try {
+      await Promise.race([
+        auth.authStateReady(),
+        new Promise((r) => setTimeout(r, 2000)),
+      ]);
+      user = auth.currentUser;
+    } catch {}
+  }
   if (!user) throw new Error("Your session expired. Sign in again to run a scan.");
   const token = await user.getIdToken();
 
@@ -751,68 +875,168 @@ export async function streamScan(
   };
   if (signal) init.signal = signal;
 
-  let response: Response;
+  const endpointUrl = resolveApiUrl("/api/scan/stream");
+  let response: Response | null = null;
+  let fetchFailureReason: string | null = null;
+
   try {
-    response = await fetch(resolveApiUrl("/api/scan/stream"), init);
+    response = await fetch(endpointUrl, init);
   } catch (err: unknown) {
     if (signal?.aborted) {
       throw new Error("Scan was cancelled.");
     }
     const message = err instanceof Error ? err.message : String(err);
-    throw new Error(
-      `Network connection failed (${message}). Check your internet connection and try again.`
-    );
+    fetchFailureReason = `Network connection failed: ${message}`;
   }
 
-  if (!response.ok || !response.body) {
-    let errorDetail = "";
+  // If WebView fetch failed on native platform (e.g. CORS preflight blocked on remote backend),
+  // retry via native CapacitorHttp which executes in the Android native layer with zero CORS restrictions.
+  if ((fetchFailureReason || !response || !response.ok) && isNativePlatform()) {
     try {
-      const errJson = await response.json();
-      errorDetail = errJson.message || errJson.error || "";
-    } catch {
-      try {
-        errorDetail = await response.text();
-      } catch {}
-    }
+      const nativeRes = await CapacitorHttp.request({
+        url: endpointUrl,
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        data: sanitizedRequest,
+      });
 
-    if (response.status === 401) {
-      throw new Error(errorDetail || "Your session expired. Sign in again.");
+      if (nativeRes.status === 200 && nativeRes.data) {
+        const textPayload = typeof nativeRes.data === "string"
+          ? nativeRes.data
+          : JSON.stringify(nativeRes.data);
+
+        let nativeReportReceived = false;
+        const lines = textPayload.split(/\r?\n/);
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            try {
+              const event = JSON.parse(line.slice(6)) as ScanStreamEvent;
+              if (event.type === "report") {
+                nativeReportReceived = true;
+                setCachedScan(cacheKey, event.report);
+                saveScanToFirestore(event.report, user).catch(() => {});
+              }
+              onEvent(event);
+            } catch {}
+          }
+        }
+
+        if (nativeReportReceived) {
+          return;
+        }
+      } else if (nativeRes.status === 401) {
+        throw new Error("Your session expired. Sign in again.");
+      } else if (nativeRes.status === 403) {
+        throw new Error("Access denied. Insufficient permissions.");
+      } else {
+        fetchFailureReason = `Cloud scanner returned status HTTP ${nativeRes.status}`;
+      }
+    } catch (nativeErr: any) {
+      if (nativeErr?.message && (nativeErr.message.includes("session expired") || nativeErr.message.includes("Access denied"))) {
+        throw nativeErr;
+      }
+      fetchFailureReason = `Cloud scanner connection failed: ${nativeErr?.message || String(nativeErr)}`;
     }
-    if (response.status === 403) {
-      throw new Error(errorDetail || "Access denied. Insufficient permissions.");
-    }
-    throw new Error(errorDetail || `The scanner is unavailable right now (HTTP ${response.status}). Please try again.`);
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    let boundary = buffer.indexOf("\n\n");
-    while (boundary !== -1) {
-      const frame = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      const line = frame.split("\n").find((l) => l.startsWith("data: "));
-      if (line) {
-        try {
-          const event = JSON.parse(line.slice(6)) as ScanStreamEvent;
-
-          if (event.type === "report") {
-            setCachedScan(cacheKey, event.report);
-            saveScanToFirestore(event.report, user).catch(() => {});
-          }
-
-          onEvent(event);
-        } catch {
-          /* ignore malformed frame */
-        }
-      }
-      boundary = buffer.indexOf("\n\n");
+  if (fetchFailureReason || !response || !response.ok || !response.body) {
+    if (signal?.aborted) {
+      throw new Error("Scan was cancelled.");
     }
+
+    if (response) {
+      let errorDetail = "";
+      try {
+        const errJson = await response.json();
+        errorDetail = errJson.message || errJson.error || "";
+      } catch {
+        try {
+          errorDetail = await response.text();
+        } catch {}
+      }
+
+      if (response.status === 401) {
+        throw new Error(errorDetail || "Your session expired. Sign in again.");
+      }
+      if (response.status === 403) {
+        throw new Error(errorDetail || "Access denied. Insufficient permissions.");
+      }
+
+      fetchFailureReason = errorDetail || `The scanner is unavailable right now (HTTP ${response.status}).`;
+    }
+
+    // Graceful Technical Fallback:
+    // If the server pipeline fails (HTTP 500, network drop, timeout), do NOT strand the user with
+    // a blank or crashed screen. Produce a local report using on-device threat intelligence.
+    const fallbackReport = generateLocalFallbackReport(
+      request,
+      workerResult,
+      [inputTrace, langTrace, indTrace],
+      fetchFailureReason || "Server unreachable"
+    );
+
+    setCachedScan(cacheKey, fallbackReport);
+    onEvent({ type: "report", report: fallbackReport });
+    return;
+  }
+
+  let reportReceived = false;
+
+  try {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary !== -1) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const line = frame.split("\n").find((l) => l.startsWith("data: "));
+        if (line) {
+          try {
+            const event = JSON.parse(line.slice(6)) as ScanStreamEvent;
+
+            if (event.type === "report") {
+              reportReceived = true;
+              setCachedScan(cacheKey, event.report);
+              saveScanToFirestore(event.report, user).catch(() => {});
+            }
+
+            onEvent(event);
+          } catch {
+            /* ignore malformed frame */
+          }
+        }
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+  } catch (streamErr: any) {
+    if (signal?.aborted) {
+      throw new Error("Scan was cancelled.");
+    }
+    console.warn("Stream reading interrupted:", streamErr);
+  }
+
+  // If the stream ended prematurely without emitting a final report, fall back locally
+  if (!reportReceived) {
+    if (signal?.aborted) {
+      throw new Error("Scan was cancelled.");
+    }
+    const fallbackReport = generateLocalFallbackReport(
+      request,
+      workerResult,
+      [inputTrace, langTrace, indTrace],
+      "Stream connection ended before final verdict was delivered."
+    );
+    setCachedScan(cacheKey, fallbackReport);
+    onEvent({ type: "report", report: fallbackReport });
   }
 }

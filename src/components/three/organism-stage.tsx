@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { isNativePlatform } from "@/lib/platform/platform";
 
 const OrganismCanvas = lazy(() => import("./organism-canvas"));
 
@@ -11,6 +12,9 @@ export function OrganismStage() {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    // Keep native Android/iOS smooth and battery efficient by skipping heavy 3D WebGL loop
+    if (isNativePlatform()) return;
+
     const id = window.requestIdleCallback
       ? window.requestIdleCallback(() => setMounted(true))
       : window.setTimeout(() => setMounted(true), 200);

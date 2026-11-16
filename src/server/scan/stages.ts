@@ -8,6 +8,7 @@ import type {
   ScanRequest,
   Severity,
 } from "./types";
+import type { ThreatIndicator } from "../intelligence/feed-types";
 import { sanitizeUrlForLookup } from "../../lib/detector";
 
 /**
@@ -164,7 +165,10 @@ const SUSPICIOUS_TLDS =
 
 import { findKeywordsInText, checkSuspiciousTld } from "../intelligence/db";
 
-export function runIndicatorStage(input: { text: string; url: string | null }): IndicatorOutput {
+export function runIndicatorStage(
+  input: { text: string; url: string | null },
+  activeThreatIndicator?: ThreatIndicator | null
+): IndicatorOutput {
   const haystack = [input.text, input.url ?? ""].filter(Boolean).join("\n");
   const indicators: Indicator[] = [];
 
@@ -178,6 +182,18 @@ export function runIndicatorStage(input: { text: string; url: string | null }): 
       severity: rule.severity,
       detail: rule.detail,
       matches: Array.from(new Set(matches)).slice(0, 6),
+    });
+  }
+
+  // --- Active Persistent Feed Intelligence (URLhaus / ThreatFox) ---
+  if (input.url && activeThreatIndicator) {
+    indicators.push({
+      id: `threat-feed-${activeThreatIndicator.category}`,
+      label: `Threat Intelligence: ${activeThreatIndicator.category.toUpperCase()}`,
+      kind: "confirmed",
+      severity: (activeThreatIndicator.severity as Severity) || "critical",
+      detail: `This address is a verified ${activeThreatIndicator.category} indicator in the ShieldOne threat intelligence database (Confidence: ${activeThreatIndicator.confidence_score}%).`,
+      matches: [input.url],
     });
   }
 

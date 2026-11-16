@@ -1,5 +1,6 @@
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { isNativePlatform } from "./platform";
+import { markPendingCamera, clearPendingCamera } from "./camera-recovery";
 
 /**
  * Captures an image directly using the native device camera.
@@ -10,6 +11,9 @@ export async function capturePhotoFromCamera(): Promise<{ dataUrl: string; name:
     return null;
   }
 
+  const currentPath = typeof window !== "undefined" ? window.location.pathname : "/scan/screenshot";
+  markPendingCamera(currentPath);
+
   try {
     const photo = await Camera.getPhoto({
       quality: 85,
@@ -18,13 +22,17 @@ export async function capturePhotoFromCamera(): Promise<{ dataUrl: string; name:
       source: CameraSource.Camera,
     });
 
+    clearPendingCamera();
+
     if (!photo.dataUrl) return null;
 
     return {
       dataUrl: photo.dataUrl,
+      path: photo.path,
       name: `camera-${Date.now()}.${photo.format || "jpeg"}`,
     };
   } catch (err: any) {
+    clearPendingCamera();
     const msg = err?.message || String(err);
     if (msg.includes("User cancelled") || msg.includes("cancelled")) {
       return null;

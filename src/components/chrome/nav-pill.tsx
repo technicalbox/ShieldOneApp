@@ -35,16 +35,16 @@ export function NavPill() {
     <nav
       ref={ref}
       aria-label="Section navigation"
-      className="fixed inset-x-0 bottom-5 z-50 flex justify-center px-4"
+      className="fixed inset-x-0 bottom-5 z-50 flex justify-center px-3 pb-safe pointer-events-none"
     >
-      <ul className="glass flex items-center gap-1 rounded-pill p-1.5">
+      <ul className="glass pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-1 overflow-x-auto rounded-pill p-1.5 scrollbar-none">
         {LINKS.map((link) => (
-          <li key={link.id}>
+          <li key={link.id} className="shrink-0">
             <a
               href={`#${link.id}`}
               aria-current={active === link.id ? "true" : undefined}
               className={cn(
-                "block rounded-pill px-4 py-2 font-mono text-[0.6875rem] uppercase tracking-[0.14em] transition-colors duration-300",
+                "block rounded-pill px-3 sm:px-4 py-2 font-mono text-[0.625rem] sm:text-[0.6875rem] uppercase tracking-[0.14em] transition-colors duration-300 min-h-[36px] flex items-center",
                 active === link.id
                   ? "bg-signal/15 text-signal"
                   : "text-muted-foreground hover:text-foreground",

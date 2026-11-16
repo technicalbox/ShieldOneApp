@@ -69,17 +69,17 @@ function SettingsPage() {
 
   return (
     <main className="grain relative min-h-[100svh] bg-deep">
-      <div className="relative z-10 mx-auto w-full max-w-[48rem] px-6 py-12 md:px-10 md:py-16">
+      <div className="relative z-10 mx-auto w-full max-w-[48rem] px-4 py-6 sm:px-6 sm:py-10 md:px-10 md:py-16">
         <Reveal>
-          <Eyebrow className="mb-4">Settings</Eyebrow>
-          <h1 className="font-display text-4xl font-medium leading-[1.05] tracking-tight text-foreground md:text-5xl">
+          <Eyebrow className="mb-2 sm:mb-4">Settings</Eyebrow>
+          <h1 className="font-display text-2xl sm:text-3xl md:text-5xl font-medium leading-[1.05] tracking-tight text-foreground">
             Your account.
           </h1>
         </Reveal>
 
-        <div className="mt-10 flex flex-col gap-6">
+        <div className="mt-8 sm:mt-10 flex flex-col gap-6">
           <Reveal delay={0.06}>
-            <section className="glass rounded-2xl p-6 md:p-8">
+            <section className="glass rounded-2xl p-4 sm:p-6 md:p-8">
               <p className="label-mono">Account</p>
               <h2 className="mt-2 font-display text-xl font-medium tracking-tight text-foreground">
                 Signed in as {user?.email ?? "—"}
@@ -88,14 +88,14 @@ function SettingsPage() {
                 Your display name and picture live on your profile. ShieldOne keeps your scans
                 private to your account.
               </p>
-              <Action variant="glass" size="md" asChild className="mt-5">
+              <Action variant="glass" size="md" asChild className="mt-5 min-h-[44px]">
                 <Link to="/profile">Edit profile</Link>
               </Action>
             </section>
           </Reveal>
 
           <Reveal delay={0.1}>
-            <form onSubmit={handlePassword} className="glass rounded-2xl p-6 md:p-8" noValidate>
+            <form onSubmit={handlePassword} className="glass rounded-2xl p-4 sm:p-6 md:p-8" noValidate>
               <p className="label-mono">Security</p>
               <h2 className="mt-2 font-display text-xl font-medium tracking-tight text-foreground">
                 Change your password
@@ -159,7 +159,7 @@ function SettingsPage() {
           </Reveal>
 
           <Reveal delay={0.14}>
-            <section className="glass rounded-2xl p-6 md:p-8">
+            <section className="glass rounded-2xl p-4 sm:p-6 md:p-8">
               <p className="label-mono">Session</p>
               <h2 className="mt-2 font-display text-xl font-medium tracking-tight text-foreground">
                 Sign out of ShieldOne
@@ -170,7 +170,7 @@ function SettingsPage() {
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="mt-5 inline-flex items-center gap-3 rounded-pill border border-danger/30 px-5 py-2.5 text-sm font-medium text-danger transition-colors duration-300 hover:bg-danger/10"
+                className="mt-5 inline-flex min-h-[44px] items-center gap-3 rounded-pill border border-danger/30 px-5 py-2.5 text-sm font-medium text-danger transition-colors duration-300 hover:bg-danger/10 active:scale-95"
               >
                 <LogOut className="size-4" aria-hidden />
                 Sign out
@@ -179,7 +179,7 @@ function SettingsPage() {
           </Reveal>
 
           <Reveal delay={0.18}>
-            <section className="glass rounded-2xl border-danger/20 p-6 md:p-8">
+            <section className="glass rounded-2xl border-danger/20 p-4 sm:p-6 md:p-8">
               <p className="label-mono text-danger">Danger zone</p>
               <h2 className="mt-2 font-display text-xl font-medium tracking-tight text-foreground">
                 Delete your account
@@ -194,7 +194,7 @@ function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="mt-5 inline-flex items-center gap-3 rounded-pill border border-hairline px-5 py-2.5 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:border-danger/40 hover:text-danger"
+                  className="mt-5 inline-flex min-h-[44px] items-center gap-3 rounded-pill border border-hairline px-5 py-2.5 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:border-danger/40 hover:text-danger active:scale-95"
                 >
                   <TriangleAlert className="size-4" aria-hidden />
                   Delete account

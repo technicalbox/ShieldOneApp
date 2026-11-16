@@ -60,6 +60,7 @@ export interface IFeedStorage {
   // Tombstones & Pruning
   getTombstones(): Promise<RevocationTombstone[]>;
   saveTombstone(tombstone: RevocationTombstone): Promise<void>;
+  pruneTombstones(maxAgeMs?: number): Promise<{ prunedTombstoneIds: string[] }>;
   pruneSnapshots(feedId: string, gracePeriodMs?: number): Promise<{ prunedSnapshotIds: string[] }>;
 
   // Bundles & Global Intelligence
@@ -67,6 +68,9 @@ export interface IFeedStorage {
   getBundleHistory(sequence: number): Promise<BundleHistoryRecord | null>;
   getLatestBundleHistory(): Promise<BundleHistoryRecord | null>;
   getAllActiveIndicators(): Promise<ThreatIndicator[]>;
+  getActiveSnapshotMap(): Promise<Map<string, string>>;
+  findMatchingActiveIndicators(candidates: string[]): Promise<ThreatIndicator[]>;
+  getMaterializedCountForSnapshot(feedId: string, snapshotId: string): Promise<number>;
 }
 
 /**
@@ -232,13 +236,24 @@ export class InMemoryFeedStorage implements IFeedStorage {
       throw new Error(`Promotion aborted: ${validation.reason}`);
     }
 
-    // 2. Verify snapshot status is validated
+    // 2. Verify snapshot exists, belongs to feed, status is validated, and materialization completed
     const snapshot = this.snapshots.get(snapshotId);
     if (!snapshot) {
       throw new Error(`Snapshot '${snapshotId}' not found for promotion`);
     }
+    if (snapshot.feed_id !== feedId) {
+      throw new Error(`Snapshot '${snapshotId}' belongs to feed '${snapshot.feed_id}', not '${feedId}'`);
+    }
     if (snapshot.status !== "validated") {
-      throw new Error(`Snapshot '${snapshotId}' cannot be promoted from status '${snapshot.status}'`);
+      throw new Error(`Cannot promote snapshot '${snapshotId}' with status '${snapshot.status}'. Only fully 'validated' snapshots can be promoted.`);
+    }
+
+    // Verify record count completeness
+    const materializedCount = await this.getMaterializedCountForSnapshot(feedId, snapshotId);
+    if (snapshot.total_records > 0 && materializedCount !== snapshot.total_records) {
+      throw new Error(
+        `Cannot promote snapshot '${snapshotId}': incomplete materialization (${materializedCount}/${snapshot.total_records} indicators materialized)`
+      );
     }
 
     // 3. Atomic single pointer update in feed_registry
@@ -332,6 +347,21 @@ export class InMemoryFeedStorage implements IFeedStorage {
     this.tombstones.set(tombstone.indicator_id, { ...tombstone });
   }
 
+  async pruneTombstones(
+    maxAgeMs: number = 90 * 24 * 3600 * 1000
+  ): Promise<{ prunedTombstoneIds: string[] }> {
+    const now = Date.now();
+    const pruned: string[] = [];
+    for (const [id, tomb] of this.tombstones.entries()) {
+      const revokedAtMs = new Date(tomb.revoked_at).getTime();
+      if (!isNaN(revokedAtMs) && now - revokedAtMs > maxAgeMs) {
+        this.tombstones.delete(id);
+        pruned.push(id);
+      }
+    }
+    return { prunedTombstoneIds: pruned };
+  }
+
   async pruneSnapshots(
     feedId: string,
     gracePeriodMs: number = 24 * 3600 * 1000
@@ -378,5 +408,53 @@ export class InMemoryFeedStorage implements IFeedStorage {
       }
     }
     return result;
+  }
+
+  async getActiveSnapshotMap(): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    for (const [id, src] of this.sources.entries()) {
+      if (src.active_snapshot_id) {
+        map.set(id, src.active_snapshot_id);
+      }
+    }
+    return map;
+  }
+
+  async findMatchingActiveIndicators(candidates: string[]): Promise<ThreatIndicator[]> {
+    if (!candidates || candidates.length === 0) return [];
+    const candSet = new Set(candidates.map((c) => c.toLowerCase().trim()).filter(Boolean));
+    const activeMap = await this.getActiveSnapshotMap();
+    const results: ThreatIndicator[] = [];
+
+    for (const ind of this.indicators.values()) {
+      const activeSnap = activeMap.get(ind.feed_id);
+      if (activeSnap && ind.snapshot_id === activeSnap) {
+        const val = (ind.lookup_value || "").toLowerCase().trim();
+        if (candSet.has(val)) {
+          results.push({ ...ind });
+        } else if (
+          ind.derived_variants &&
+          ind.derived_variants.some((v) => candSet.has((v.value || "").toLowerCase().trim()))
+        ) {
+          results.push({ ...ind });
+        } else if (
+          ind.known_raw_variants &&
+          ind.known_raw_variants.some((k) => candSet.has((k.raw_value || "").toLowerCase().trim()))
+        ) {
+          results.push({ ...ind });
+        }
+      }
+    }
+    return results;
+  }
+
+  async getMaterializedCountForSnapshot(feedId: string, snapshotId: string): Promise<number> {
+    let count = 0;
+    for (const ind of this.indicators.values()) {
+      if (ind.feed_id === feedId && ind.snapshot_id === snapshotId) {
+        count++;
+      }
+    }
+    return count;
   }
 }

@@ -28,18 +28,53 @@ const verdictIcon = {
  * The explainability schema, rendered.
  * Verdict · Confidence · Summary · Evidence · Reasoning · Recommendation · Limitations
  */
-export function ScanResult({ report }: { report: ScanReport }) {
+export function ScanResult({
+  report,
+  onCloudAiRecheck,
+  isRechecking,
+}: {
+  report: ScanReport;
+  onCloudAiRecheck?: () => void;
+  isRechecking?: boolean;
+}) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const band = confidenceBand(report.confidence);
   const tone = verdictTone[report.verdict];
   const Icon = verdictIcon[report.verdict];
 
+  // Calibrated Threat Score (0–100)
+  let threatScore: number | null = null;
+  let bandLabel = "Insufficient evidence";
+  let scoreTone: "safe" | "caution" | "danger" | "unknown" = "unknown";
+
+  if (report.verdict === "fraud") {
+    threatScore = report.confidence >= 80 ? Math.min(100, Math.max(80, Math.round(report.confidence))) : Math.max(60, Math.min(79, Math.round(report.confidence)));
+    scoreTone = "danger";
+    bandLabel = threatScore >= 80 ? "Critical Risk (80–100)" : "High Risk (60–79)";
+  } else if (report.verdict === "suspicious") {
+    const isCreditNotice =
+      report.verdictLabel?.toLowerCase().includes("credit") ||
+      report.summary?.toLowerCase().includes("credit alert") ||
+      report.summary?.toLowerCase().includes("bank deposit");
+    threatScore = isCreditNotice ? 35 : Math.max(40, Math.min(59, Math.round(report.confidence || 50)));
+    scoreTone = "caution";
+    bandLabel = threatScore < 40 ? "Caution (20–39)" : "Suspicious (40–59)";
+  } else if (report.verdict === "safe") {
+    threatScore = Math.max(0, Math.min(19, Math.round(100 - (report.confidence || 95))));
+    scoreTone = "safe";
+    bandLabel = "Low Risk / Safe (0–19)";
+  } else {
+    threatScore = null;
+    scoreTone = "unknown";
+    bandLabel = "Insufficient evidence";
+  }
+
   return (
     <div className="flex flex-col gap-6">
-      {/* Verdict + confidence */}
-      <section aria-labelledby="verdict-heading" className="glass rounded-2xl p-6 md:p-8">
+      {/* Verdict + Threat Score + confidence */}
+      <section aria-labelledby="verdict-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
+          <div className="flex items-start gap-3 sm:gap-4">
             <span
               className={cn(
                 "flex size-11 shrink-0 items-center justify-center rounded-xl border",
@@ -52,7 +87,11 @@ export function ScanResult({ report }: { report: ScanReport }) {
               <Icon className="size-5" aria-hidden />
             </span>
             <div>
-              <p className="label-mono">Verdict</p>
+              <div className="flex items-center gap-2">
+                <p className="label-mono">Verdict</p>
+                <span className="text-xs text-muted-foreground">•</span>
+                <span className="font-mono text-xs font-semibold text-muted-foreground">{bandLabel}</span>
+              </div>
               <h2
                 id="verdict-heading"
                 className="mt-1 font-display text-2xl font-medium tracking-tight text-foreground md:text-3xl"
@@ -61,7 +100,31 @@ export function ScanResult({ report }: { report: ScanReport }) {
               </h2>
             </div>
           </div>
-          <SignalTag tone={tone}>{report.verdict}</SignalTag>
+          <div className="flex items-center gap-3">
+            {threatScore !== null ? (
+              <div className="flex flex-col items-end">
+                <span className="label-mono">Threat Score</span>
+                <div className="flex items-baseline gap-1">
+                  <span className={cn(
+                    "font-mono text-2xl font-bold tracking-tight",
+                    scoreTone === "safe" && "text-safe",
+                    scoreTone === "caution" && "text-caution",
+                    scoreTone === "danger" && "text-danger",
+                    scoreTone === "unknown" && "text-unknown",
+                  )}>
+                    {threatScore}
+                  </span>
+                  <span className="font-mono text-xs text-muted-foreground">/100</span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-end">
+                <span className="label-mono">Threat Score</span>
+                <span className="font-mono text-sm text-muted-foreground">Unknown</span>
+              </div>
+            )}
+            <SignalTag tone={tone}>{report.verdict}</SignalTag>
+          </div>
         </div>
 
         <div className="mt-7">
@@ -93,11 +156,33 @@ export function ScanResult({ report }: { report: ScanReport }) {
         <p className="mt-6 border-t border-hairline pt-6 text-[0.9375rem] leading-relaxed text-foreground/90">
           {report.summary}
         </p>
+
+        {report.model?.includes("Local Privacy Guard") && onCloudAiRecheck ? (
+          <div className="mt-6 rounded-xl border border-signal/30 bg-surface-raised/40 p-4 sm:p-5">
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="size-5 shrink-0 text-signal mt-0.5" aria-hidden />
+              <div className="flex-1">
+                <p className="text-sm font-medium text-foreground">Zero-Exfiltration Privacy Safeguard</p>
+                <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                  This message was evaluated entirely on your device with 0 cloud network calls. If you wish to escalate this specific message to Google Gemini for deep contextual reasoning, you can authorize it below.
+                </p>
+                <button
+                  type="button"
+                  onClick={onCloudAiRecheck}
+                  disabled={isRechecking}
+                  className="mt-3.5 inline-flex min-h-[44px] items-center gap-2 rounded-pill bg-signal px-4 py-2 text-xs font-semibold uppercase tracking-wider text-deep shadow-md transition-all hover:bg-signal-dim active:scale-95 disabled:opacity-50"
+                >
+                  {isRechecking ? "Analyzing with Cloud AI…" : "Authorize Cloud AI Reasoning"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Evidence */}
       {report.inputText ? (
-        <section aria-labelledby="evidence-heading" className="glass rounded-2xl p-6 md:p-8">
+        <section aria-labelledby="evidence-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
           <p className="label-mono">Evidence</p>
           <h2
             id="evidence-heading"
@@ -156,7 +241,7 @@ export function ScanResult({ report }: { report: ScanReport }) {
 
       {/* Reasoning */}
       {report.reasoning.length > 0 ? (
-        <section aria-labelledby="reasoning-heading" className="glass rounded-2xl p-6 md:p-8">
+        <section aria-labelledby="reasoning-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
           <p className="label-mono">Reasoning</p>
           <h2
             id="reasoning-heading"
@@ -184,7 +269,7 @@ export function ScanResult({ report }: { report: ScanReport }) {
 
       {/* Recommendation + limitations */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section aria-labelledby="rec-heading" className="glass rounded-2xl p-6 md:p-8">
+        <section aria-labelledby="rec-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
           <div className="flex items-center gap-3">
             <ListChecks className="size-5 text-signal" aria-hidden />
             <h2
@@ -204,7 +289,7 @@ export function ScanResult({ report }: { report: ScanReport }) {
           </ul>
         </section>
 
-        <section aria-labelledby="lim-heading" className="glass rounded-2xl p-6 md:p-8">
+        <section aria-labelledby="lim-heading" className="glass rounded-2xl p-4 sm:p-6 md:p-8">
           <div className="flex items-center gap-3">
             <HelpCircle className="size-5 text-unknown" aria-hidden />
             <h2

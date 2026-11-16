@@ -402,6 +402,19 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
         throw new Error(`Payload integrity verification failed: ${payloadValidation.reason}`);
       }
 
+      // 3.5. Delta Sequence Gap Validation:
+      // A delta update MUST apply cleanly to the client's current sequence without gaps.
+      if (payloadData.bundleType === "delta") {
+        if (
+          payloadData.baseSequence !== undefined &&
+          payloadData.baseSequence !== this._metadata.sequence
+        ) {
+          throw new Error(
+            `Delta sequence gap detected: delta base sequence ${payloadData.baseSequence} does not match current store sequence ${this._metadata.sequence}. Full bundle required.`
+          );
+        }
+      }
+
       // 4. Validate schema of all records
       const validKeywords = (payloadData.keywords || []).filter(validateKeywordRecord);
       const validTlds = (payloadData.tlds || []).filter(validateTldRecord);
@@ -484,6 +497,17 @@ export class ClientIntelligenceStore implements IntelligenceLookup {
       const validation = validateManifestMetadata(manifest, this._metadata.sequence, options?.nowMs);
       if (!validation.valid) {
         throw new Error(`Update rejected: ${validation.reason}`);
+      }
+
+      if (payload.bundleType === "delta") {
+        if (
+          payload.baseSequence !== undefined &&
+          payload.baseSequence !== this._metadata.sequence
+        ) {
+          throw new Error(
+            `Delta sequence gap detected: delta base sequence ${payload.baseSequence} does not match current store sequence ${this._metadata.sequence}. Full bundle required.`
+          );
+        }
       }
 
       const validKeywords = (payload.keywords || []).filter(validateKeywordRecord);

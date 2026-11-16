@@ -28,11 +28,11 @@ function NotificationsPage() {
 
   return (
     <main className="grain relative min-h-[100svh] bg-deep">
-      <div className="relative z-10 mx-auto w-full max-w-[56rem] px-6 py-12 md:px-10 md:py-16">
+      <div className="relative z-10 mx-auto w-full max-w-[56rem] px-4 py-6 sm:px-6 sm:py-10 md:px-10 md:py-16">
         <Reveal>
-          <Eyebrow className="mb-4">Notifications</Eyebrow>
+          <Eyebrow className="mb-2 sm:mb-4">Notifications</Eyebrow>
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <h1 className="font-display text-4xl font-medium leading-[1.05] tracking-tight text-foreground md:text-5xl">
+            <h1 className="font-display text-2xl sm:text-3xl md:text-5xl font-medium leading-[1.05] tracking-tight text-foreground">
               What needs your attention.
             </h1>
             {unread.length > 0 ? (
@@ -40,7 +40,7 @@ function NotificationsPage() {
                 type="button"
                 onClick={() => markRead.mutate(unread.map((n) => n.id))}
                 disabled={markRead.isPending}
-                className="inline-flex items-center gap-2 rounded-pill border border-hairline px-4 py-2 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:border-signal/40 hover:text-foreground disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-pill border border-hairline px-4 py-2 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:border-signal/40 hover:text-foreground disabled:opacity-50 active:scale-95"
               >
                 <CheckCheck className="size-4" aria-hidden />
                 Mark all read
@@ -49,12 +49,12 @@ function NotificationsPage() {
           </div>
         </Reveal>
 
-        <div className="mt-10">
+        <div className="mt-8 sm:mt-10">
           {isPending ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : items.length === 0 ? (
             <Reveal delay={0.08}>
-              <div className="glass flex flex-col items-center gap-5 rounded-2xl py-16 text-center">
+              <div className="glass flex flex-col items-center gap-5 rounded-2xl p-6 py-10 sm:py-16 text-center">
                 <div className="flex size-14 items-center justify-center rounded-full bg-surface-raised">
                   <Bell className="size-6 text-muted-foreground" aria-hidden />
                 </div>
@@ -67,7 +67,7 @@ function NotificationsPage() {
                     arrive here. Silence means there is nothing outstanding.
                   </p>
                 </div>
-                <Action variant="glass" size="md" asChild>
+                <Action variant="glass" size="md" asChild className="min-h-[44px]">
                   <Link to="/dashboard">Back to dashboard</Link>
                 </Action>
               </div>
@@ -78,7 +78,7 @@ function NotificationsPage() {
                 <li
                   key={n.id}
                   className={cn(
-                    "glass rounded-2xl p-5 md:p-6",
+                    "glass rounded-2xl p-4 sm:p-5 md:p-6",
                     !n.is_read && "border-signal/25 bg-signal/[0.06]",
                   )}
                 >

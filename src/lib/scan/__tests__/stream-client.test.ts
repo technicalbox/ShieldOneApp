@@ -458,4 +458,79 @@ describe("Production Scanner Client — streamScan & Privacy Safeguards", () => 
     expect(sanitized).not.toContain("code=9876");
     expect(sanitized).toContain("q=public_query");
   });
+
+  // 14. Server HTTP 500 error triggers graceful local intelligence fallback
+  it("falls back gracefully to device-local threat intelligence on server HTTP 500", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Internal Scanner Error" }), {
+        status: 500,
+        statusText: "Internal Server Error",
+        headers: { "content-type": "application/json" },
+      })
+    );
+
+    const events: ScanStreamEvent[] = [];
+    const request: ScanRequest = {
+      inputType: "url",
+      url: "https://unknown-test-domain-500.org/login",
+      forceFresh: true,
+    };
+
+    // Must NOT throw unhandled error!
+    await streamScan(
+      request,
+      (ev) => events.push(ev),
+      { isOffline: false }
+    );
+
+    const reportEvent = events.find((e) => e.type === "report") as { type: "report"; report: ScanReport };
+    expect(reportEvent).toBeDefined();
+    expect(reportEvent.report.model).toBe("ShieldOne Local-First Fallback Engine");
+    expect(reportEvent.report.limitations.some((l) => l.includes("Cloud scanning unavailable; evaluated using device-local threat intelligence"))).toBe(true);
+  });
+
+  // 15. Network fetch drop/failure triggers graceful local intelligence fallback
+  it("falls back gracefully to local intelligence when network fetch fails completely", async () => {
+    mockFetch.mockRejectedValueOnce(new Error("Failed to fetch / network dropped"));
+
+    const events: ScanStreamEvent[] = [];
+    const request: ScanRequest = {
+      inputType: "url",
+      url: "https://network-drop-domain.org/test",
+      forceFresh: true,
+    };
+
+    // Must NOT throw unhandled error!
+    await streamScan(
+      request,
+      (ev) => events.push(ev),
+      { isOffline: false }
+    );
+
+    const reportEvent = events.find((e) => e.type === "report") as { type: "report"; report: ScanReport };
+    expect(reportEvent).toBeDefined();
+    expect(reportEvent.report.model).toBe("ShieldOne Local-First Fallback Engine");
+    expect(reportEvent.report.limitations.some((l) => l.includes("evaluated using device-local threat intelligence"))).toBe(true);
+  });
+
+  // 16. Technical worker crash raises typed exception
+  it("rejects when local scanner worker experiences fatal unrecoverable crash", async () => {
+    const crashingWorkerClient = {
+      scan: vi.fn().mockRejectedValue(new Error("Worker fatal memory exhaustion")),
+    } as unknown as ScannerWorkerClient;
+
+    const request: ScanRequest = {
+      inputType: "url",
+      url: "https://crashing-unrecoverable-test-domain.org",
+      forceFresh: true,
+    };
+
+    await expect(
+      streamScan(
+        request,
+        () => {},
+        { workerClient: crashingWorkerClient }
+      )
+    ).rejects.toThrow("Worker fatal memory exhaustion");
+  });
 });

@@ -24,9 +24,17 @@ import {
   runEnrichmentStage,
 } from "../../server/scan/stages";
 import { runOcrStage, runReasoningStage, runRecommendationStage } from "../../server/scan/reasoning";
-import { checkScanCache, saveScanCache } from "../../server/scan/cache";
+import {
+  checkScanCache,
+  saveScanCache,
+  computeScanCacheKey,
+  isCacheValidForContext,
+  verifyCachedReportAgainstThreatIntelligence,
+  checkActiveThreatIndicator,
+} from "../../server/scan/cache";
 import { runDecisionEngineStage } from "../../server/scan/decision";
 import { queueThreatMemoryUpdate } from "../../server/scan/memory";
+import { logScanDiagnostic } from "../../server/scan/observability";
 
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
@@ -147,6 +155,7 @@ export default async function POST(request: Request) {
 
       try {
         const body = await request.json();
+        const scanId = crypto.randomUUID();
         const requestPayload: ScanRequest = {
           inputType: body.inputType || "text",
           text: body.text,
@@ -157,6 +166,13 @@ export default async function POST(request: Request) {
 
         // Privacy Guard: Never process private message bodies without explicit user consent
         if (requestPayload.inputType === "text" && !requestPayload.allowCloudAiAnalysis) {
+          logScanDiagnostic({
+            scanId,
+            inputType: "text",
+            stage: "privacy_guard",
+            status: "bypassed",
+            details: { note: "Cloud analysis rejected without explicit user consent" },
+          });
           send({
             type: "error",
             message: "Automatic upload of private message bodies is prohibited. Private messages are analyzed on-device.",
@@ -165,12 +181,35 @@ export default async function POST(request: Request) {
           return;
         }
         
-        // 1. Persistent Deduplication Cache (Checked unless forceFresh is requested)
-        const cacheHash = generateHash((requestPayload.text || "") + (requestPayload.url || "") + (requestPayload.imageDataUrl || ""));
-        const cachedReport = body.forceFresh ? null : await checkScanCache(cacheHash);
+        // 1. Process-Local Deduplication Cache (Strictly URL scans only)
+        let cachedReport: any | null = null;
+        if (!body.forceFresh && requestPayload.inputType === "url" && requestPayload.url) {
+          const cacheHash = computeScanCacheKey({
+            inputType: "url",
+            url: requestPayload.url,
+          });
+          if (cacheHash) {
+            const candidate = await checkScanCache(cacheHash, scanId);
+            if (candidate) {
+              const isValid = await verifyCachedReportAgainstThreatIntelligence(requestPayload.url, candidate);
+              if (isValid) {
+                cachedReport = candidate;
+              } else {
+                logScanDiagnostic({
+                  scanId,
+                  inputType: "url",
+                  stage: "cache_lookup",
+                  status: "miss",
+                  cached: false,
+                  details: { note: "Cached safe verdict invalidated by fresh threat intelligence or DB state" },
+                });
+              }
+            }
+          }
+        }
         
         if (cachedReport) {
-          send({ type: "report", report: cachedReport });
+          send({ type: "report", report: { ...cachedReport, id: scanId } });
           controller.close();
           return;
         }
@@ -196,13 +235,18 @@ export default async function POST(request: Request) {
         };
 
         const normalized = await runStage("input", "Input", () => Promise.resolve(runInputStage(requestPayload)), () => "Input normalized");
-        const ocr = await runStage("ocr", "OCR", () => runOcrStage({ imageDataUrl: requestPayload.imageDataUrl || null, inputType: normalized.inputType }), (res: any) => res.performed ? "OCR performed" : "No OCR needed");
+        const ocr = await runStage("ocr", "OCR", () => runOcrStage({ imageDataUrl: requestPayload.imageDataUrl || null, inputType: normalized.inputType, scanId }), (res: any) => res.performed ? "OCR performed" : "No OCR needed");
         
         const combinedText = [normalized.text, ocr.extractedText, normalized.url].filter(Boolean).join("\n\n");
         
+        // Query active feed intelligence for URL scans
+        const activeThreat = normalized.url
+          ? await checkActiveThreatIndicator(normalized.url)
+          : null;
+
         const [lang, indicators, community, enrichment] = await Promise.all([
           runStage("language", "Language", () => Promise.resolve(runLanguageStage({ text: combinedText })), (res: any) => `Detected ${res.name}`),
-          runStage("indicators", "Threat indicators", () => Promise.resolve(runIndicatorStage({ text: combinedText, url: normalized.url })), (res: any) => `Found ${res.indicators.length} indicators`),
+          runStage("indicators", "Threat indicators", () => Promise.resolve(runIndicatorStage({ text: combinedText, url: normalized.url }, activeThreat)), (res: any) => `Found ${res.indicators.length} indicators`),
           runStage("community", "Community match", () => withTimeout(runCommunityStage({ text: combinedText, url: normalized.url }), 3000, { checked: false, matches: [], coverageNote: "Timeout" }), (res: any) => res.coverageNote),
           runStage("enrichment", "External intelligence", () => withTimeout(runEnrichmentStage({ text: combinedText, url: normalized.url }), 4000, { performed: false, results: {}, summaryNote: "Timeout" }), (res: any) => res.summaryNote)
         ]);
@@ -216,6 +260,16 @@ export default async function POST(request: Request) {
         
         if (!decision.shouldContinue) {
           // Bypass AI completely based on Decision Engine evidence
+          logScanDiagnostic({
+            scanId,
+            inputType: normalized.inputType,
+            stage: "decision_engine",
+            status: "bypassed",
+            model: "Decision Engine",
+            verdict: decision.verdict || "safe",
+            details: { reason: "High-confidence deterministic rule matched" },
+          });
+
           reasoning = await runStage("reasoning", "AI reasoning (Bypassed)", () => Promise.resolve({
             verdict: decision.verdict || "safe",
             verdictLabel: decision.verdictLabel || "Deterministic Match",
@@ -229,9 +283,17 @@ export default async function POST(request: Request) {
           }), () => "Bypassed (High Confidence)");
         } else {
           // Needs AI. Use Deduplicator so concurrent identical requests share the same Gemini call.
-          const cacheKey = generateHash("mem_" + combinedText + (normalized.url || ""));
+          logScanDiagnostic({
+            scanId,
+            inputType: normalized.inputType,
+            stage: "decision_engine",
+            status: "invoked",
+            details: { reason: "Content is ambiguous or unverified; escalating to Gemini" },
+          });
+
+          const memKey = generateHash("mem_" + combinedText + (normalized.url || ""));
           reasoning = await runStage("reasoning", "AI reasoning", () =>
-            deduplicate(cacheKey, () => runReasoningStage({ normalized, ocr, language: lang, indicators, community, enrichment }))
+            deduplicate(memKey, () => runReasoningStage({ normalized, ocr, language: lang, indicators, community, enrichment, scanId }))
           , () => "Reasoning complete");
         }
 
@@ -240,8 +302,6 @@ export default async function POST(request: Request) {
         , () => "Recommendations generated");
         
         reasoning.recommendation = recs.steps;
-        
-        const scanId = crypto.randomUUID();
         const entities = extractEntities(combinedText);
 
         const report = {
@@ -265,13 +325,14 @@ export default async function POST(request: Request) {
         
         send({ type: "report", report });
         
-        // Background tasks (fire and forget) — Never store raw message bodies in cloud cache or memory queue
-        const safeReportForStorage = {
-          ...report,
-          inputText: report.inputType === "url" && report.url ? report.url : "[Private message content — stored only on-device]",
-        };
-        saveScanCache(cacheHash, safeReportForStorage).catch(() => {});
-        queueThreatMemoryUpdate(safeReportForStorage).catch(() => {});
+        // Background tasks (fire and forget) — URLs ONLY; never cache or queue private text
+        if (report.inputType === "url" && report.url) {
+          const cacheHash = computeScanCacheKey({ inputType: "url", url: report.url });
+          if (cacheHash) {
+            saveScanCache(cacheHash, report).catch(() => {});
+          }
+          queueThreatMemoryUpdate(report).catch(() => {});
+        }
       } catch (error: any) {
         console.error("Scan pipeline error:", error);
         send({ type: "error", message: error?.message || "The scan could not be completed." });

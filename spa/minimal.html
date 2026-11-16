@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minimal WebView Input Test</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      padding: 20px;
+      background: #f4f6f9;
+      color: #111;
+    }
+    h2 { margin-top: 0; }
+    .box { margin-bottom: 16px; }
+    input, textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px;
+      font-size: 16px;
+      border: 1px solid #888;
+      border-radius: 6px;
+      background: #fff;
+    }
+    #log {
+      margin-top: 20px;
+      padding: 10px;
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      max-height: 250px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h2>TEST 2: Minimal HTML Input</h2>
+  <p>No React &bull; No CSS Animations &bull; No State &bull; No Firebase</p>
+
+  <div class="box">
+    <label for="plain-input"><strong>1. Plain Text Input:</strong></label><br/>
+    <input type="text" id="plain-input" placeholder="Type text here..." autocomplete="off" />
+  </div>
+
+  <div class="box">
+    <label for="plain-textarea"><strong>2. Plain Textarea:</strong></label><br/>
+    <textarea id="plain-textarea" rows="3" placeholder="Type textarea here..."></textarea>
+  </div>
+
+  <h3>DOM Event Log:</h3>
+  <div id="log">Waiting for events...</div>
+
+  <script>
+    const logBox = document.getElementById("log");
+    function appendLog(name, details) {
+      const row = document.createElement("div");
+      row.textContent = "[" + new Date().toISOString().substring(11, 23) + "] " + name + (details ? " (" + details + ")" : "");
+      logBox.appendChild(row);
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    const events = [
+      "focus", "blur",
+      "compositionstart", "compositionupdate", "compositionend",
+      "beforeinput", "input", "change", "keydown", "keyup"
+    ];
+
+    events.forEach(function(ev) {
+      document.addEventListener(ev, function(e) {
+        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) {
+          var details = "tag=" + e.target.tagName + ", len=" + (e.target.value ? e.target.value.length : 0);
+          if (ev === "beforeinput") {
+            details += ", inputType=" + (e.inputType || "");
+          }
+          appendLog(ev, details);
+        }
+      }, true);
+    });
+  </script>
+</body>
+</html>

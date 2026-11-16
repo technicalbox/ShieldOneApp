@@ -8,7 +8,8 @@ const rootDir = import.meta.dirname;
 
 export default defineConfig({
   root: path.resolve(rootDir, "spa"),
-  base: "./",
+  envDir: rootDir,
+  base: "/",
   plugins: [
     tailwindcss(),
     tsConfigPaths({ projects: [path.resolve(rootDir, "tsconfig.json")] }),
